@@ -10,7 +10,7 @@ import { PROBE_BYTES, readDimensions, readOrientation } from '../lib/dimensions'
 import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '../lib/geometry';
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
-import { getPreset, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
+import { getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
 import { EXT, MIME } from '../workers/protocol';
 
 export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect };
@@ -100,7 +100,7 @@ export function resolveSettings(opts: OptimizeOptions = {}): Settings {
   if ('minAspect' in opts) overrides.minAspect = minAspect === undefined ? undefined : parseAspect(minAspect);
   if ('maxAspect' in opts) overrides.maxAspect = maxAspect === undefined ? undefined : parseAspect(maxAspect);
   const defined = Object.fromEntries(Object.entries(overrides).filter(([k, v]) => v !== undefined || CLEARABLE.has(k)));
-  const s: Settings = { ...getPreset(preset ?? 'content').settings, ...defined };
+  const s: Settings = mergeSettings(getPreset(preset ?? 'content').settings, defined);
   if (s.minAspect && s.maxAspect && s.minAspect > s.maxAspect)
     throw new TypeError(`minAspect (${s.minAspect}) is larger than maxAspect (${s.maxAspect}).`);
   return s;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatBytes, formatChange } from '../lib/format';
+import { qualityRange } from '../lib/presets';
 import type { Item } from '../store';
 
 type Zoom = 'fit' | 1 | 2;
@@ -24,6 +25,7 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
   const r = item.result;
   const [quality, setQuality] = useState(item.override ?? r?.quality ?? defaultQuality);
   const lossy = r?.format !== 'png';
+  const [qMin, qMax] = qualityRange(r?.format);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -131,7 +133,7 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
           {lossy ? (
             <label className="flex items-center gap-2">
               Quality
-              <input type="range" min={40} max={100} value={quality} onChange={(e) => setQuality(+e.target.value)} className="w-40 accent-[var(--accent)]" />
+              <input type="range" min={qMin} max={qMax} value={quality} onChange={(e) => setQuality(+e.target.value)} className="w-40 accent-[var(--accent)]" />
               <span className="w-8 tabular-nums">{quality}</span>
             </label>
           ) : (

@@ -79,6 +79,29 @@ export const PRESETS: Preset[] = [
 
 export const DEFAULT_PRESET_ID = 'content';
 
+/** Fixed-quality bounds. AVIF's scale runs lower than JPEG/WebP's (~55 ≈ JPEG/WebP 80). */
+export function qualityRange(format: FormatChoice | undefined): [number, number] {
+  return format === 'avif' ? [20, 100] : [40, 100];
+}
+
+const AVIF_OFFSET = 25;
+
+/** Carry a quality across a format change: AVIF ≈ JPEG/WebP − 25, clamped to the new format's range. */
+export function convertQuality(q: number, from: FormatChoice, to: FormatChoice): number {
+  const a = from === 'avif';
+  const b = to === 'avif';
+  if (a === b) return q;
+  const [lo, hi] = qualityRange(to);
+  return Math.min(hi, Math.max(lo, a ? q + AVIF_OFFSET : q - AVIF_OFFSET));
+}
+
+/** Apply a patch; a format change without an explicit quality carries the quality over to the new scale. */
+export function mergeSettings(s: Settings, patch: Partial<Settings>): Settings {
+  const out = { ...s, ...patch };
+  if (patch.format !== undefined && patch.quality === undefined) out.quality = convertQuality(s.quality, s.format, out.format);
+  return out;
+}
+
 export function getPreset(id: string): Preset {
   return PRESETS.find((x) => x.id === id) ?? PRESETS.find((x) => x.id === DEFAULT_PRESET_ID)!;
 }

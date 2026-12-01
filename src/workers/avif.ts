@@ -13,7 +13,11 @@ interface AvifModule {
 let mod: Promise<AvifModule> | undefined;
 
 export async function encodeAvif(img: ImageData, options: Partial<EncodeOptions>): Promise<ArrayBuffer> {
-  mod ??= initEmscriptenModule(factory) as Promise<AvifModule>;
+  // A failed load (chunk/WASM fetch, OOM) isn't cached, so a retry can load it again.
+  mod ??= (initEmscriptenModule(factory) as Promise<AvifModule>).catch((e: unknown) => {
+    mod = undefined;
+    throw e;
+  });
   const { lossless: _, ...opts } = { ...defaultOptions, ...options };
   const out = (await mod).encode(new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height, opts);
   if (!out) throw new Error('AVIF encoding failed.');

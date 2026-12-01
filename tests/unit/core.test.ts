@@ -74,6 +74,10 @@ describe('resolveSettings', () => {
   it('defaults to the content preset', () => {
     expect(resolveSettings().maxWidth).toBe(1600);
   });
+  it('moves the preset quality to the AVIF scale unless quality is given', () => {
+    expect(resolveSettings({ format: 'avif' }).quality).toBe(55);
+    expect(resolveSettings({ format: 'avif', quality: 70 }).quality).toBe(70);
+  });
 });
 
 /** Fake worker: replies after `release(id)` is called. */

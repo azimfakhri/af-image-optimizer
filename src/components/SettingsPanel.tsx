@@ -1,5 +1,5 @@
 import { formatAspect, parseAspect, type CropPosition } from '../lib/geometry';
-import type { FormatChoice, QualityMode, Settings } from '../lib/presets';
+import { qualityRange, type FormatChoice, type QualityMode, type Settings } from '../lib/presets';
 
 const TALLER = ['16:9', '3:2', '4:3', '1:1', '4:5', '3:4', '2:3'];
 const WIDER = ['1:1', '4:3', '3:2', '16:9', '2:1', '3:1'];
@@ -171,8 +171,8 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           <label className="flex flex-wrap items-center gap-3 text-sm">
             <input
               type="range"
-              min={s.format === 'avif' ? 20 : 40}
-              max={100}
+              min={qualityRange(s.format)[0]}
+              max={qualityRange(s.format)[1]}
               value={s.quality}
               onChange={(e) => onChange({ quality: +e.target.value })}
               className="w-48 accent-[var(--accent)]"
