@@ -4,7 +4,7 @@ Image Optimizer's own code is MIT (see [LICENSE](LICENSE)). The site and the npm
 
 | Component | Used for | License |
 |---|---|---|
-| [jSquash](https://github.com/jamsinclair/jSquash) (`@jsquash/jpeg`, `webp`, `oxipng`, `resize`), wrapping MozJPEG, libwebp, oxipng and a Lanczos3 resizer | Encoding, resizing | Apache-2.0 (wrapped codecs: BSD-style / IJG / MIT) |
+| [jSquash](https://github.com/jamsinclair/jSquash) (`@jsquash/jpeg`, `webp`, `avif`, `oxipng`, `resize`), wrapping MozJPEG, libwebp, libavif + libaom, oxipng and a Lanczos3 resizer | Encoding, resizing | Apache-2.0 (wrapped codecs: BSD-style / IJG / MIT) |
 | [fflate](https://github.com/101arrowz/fflate) | ZIP | MIT |
 | [React](https://react.dev) | UI, web component | MIT |
 | [libheif-js](https://github.com/catdad-experiments/libheif-js) 1.23.5: [libheif](https://github.com/strukturag/libheif) + [libde265](https://github.com/strukturag/libde265) compiled to WebAssembly | HEIC/HEIF decoding in browsers without native support | **LGPL-3.0** |

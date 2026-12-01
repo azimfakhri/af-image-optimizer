@@ -1,3 +1,5 @@
+import type { OutputFormat } from './presets';
+
 export interface Candidate {
   quality: number;
   bytes: ArrayBuffer;
@@ -77,3 +79,10 @@ export async function searchTarget(
   }
   return null;
 }
+
+/** Quality bounds [lo, hi] for the searches. AVIF's scale runs lower than JPEG/WebP's (~50 ≈ JPEG 75–80). */
+export const QUALITY_RANGE: Record<Exclude<OutputFormat, 'png'>, { smart: [number, number]; target: [number, number] }> = {
+  jpeg: { smart: [50, 90], target: [30, 92] },
+  webp: { smart: [50, 90], target: [30, 92] },
+  avif: { smart: [30, 90], target: [10, 90] },
+};

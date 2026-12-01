@@ -46,7 +46,7 @@ All the work happens on the **user's device**, inside their browser:
 
 1. **Decode** with the browser's built-in decoder. EXIF orientation is applied and colours are converted to sRGB.
 2. **Resize** to the preset size with Lanczos3 (WebAssembly). Images are never upscaled; fixed-ratio presets are centre-cropped.
-3. **Encode** with MozJPEG, libwebp (method 6) or oxipng, all compiled to WebAssembly and running in a pool of Web Workers so the page stays responsive.
+3. **Encode** with MozJPEG, libwebp (method 6), libavif (AVIF, opt-in) or oxipng, all compiled to WebAssembly and running in a pool of Web Workers so the page stays responsive.
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
 5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match).
 
@@ -73,7 +73,7 @@ The server's only job is to serve static files once: about 1.5 MB of JS and WASM
 npm install af-image-optimizer
 ```
 
-**Zero dependencies.** The codecs (MozJPEG, libwebp, oxipng, Lanczos3 resize, libheif) and their WebAssembly are bundled into the package, so nothing else gets installed. No peer dependency on React either: the web component bundles its own copy. The HEIC decoder is a separate file that's only fetched when needed (see [License](#license)).
+**Zero dependencies.** The codecs (MozJPEG, libwebp, libavif, oxipng, Lanczos3 resize, libheif) and their WebAssembly are bundled into the package, so nothing else gets installed. No peer dependency on React either: the web component bundles its own copy. The HEIC decoder is a separate file that's only fetched when needed (see [License](#license)).
 
 ```ts
 import { optimize } from 'af-image-optimizer';
@@ -104,9 +104,9 @@ await optimize(file, { maxAspect: '16:9', cropPosition: 'left' }); // trim panor
 | `minAspect` | crop images **taller** than this width/height ratio, e.g. `4/3` or `'4:3'`. Unset = never |
 | `maxAspect` | crop images **wider** than this ratio, e.g. `'16:9'`. Unset = never |
 | `cropPosition` | part kept when cropping: `center` (default) `top` `bottom` `left` `right` |
-| `format` | `auto` `jpeg` `webp` `png` |
+| `format` | `auto` `jpeg` `webp` `png` `avif` (smallest files, but encoding takes several times longer) |
 | `mode` | `smart` (SSIM search), `fixed`, `target` |
-| `quality` | 40–100 (fixed mode) |
+| `quality` | 40–100 (fixed mode); AVIF's scale runs lower, 50–60 is typical |
 | `ssimTarget` | e.g. `0.97`, `0.98`, `0.99` (smart mode) |
 | `targetKB` | size cap (target mode) |
 | `suffix` | appended to the output name, e.g. `-1600w` |
@@ -280,7 +280,7 @@ npm run build:lib            # npm package → dist-lib/
 ./scripts/make-fixtures.sh   # macOS: extra images for manual testing in tests/fixtures/
 ```
 
-Codecs: [jSquash](https://github.com/jamsinclair/jSquash) (MozJPEG, libwebp, oxipng, Lanczos3 resize; Apache-2.0) and [libheif-js](https://github.com/catdad-experiments/libheif-js) (HEIC; LGPL-3.0). ZIP: [fflate](https://github.com/101arrowz/fflate) (MIT).
+Codecs: [jSquash](https://github.com/jamsinclair/jSquash) (MozJPEG, libwebp, libavif, oxipng, Lanczos3 resize; Apache-2.0) and [libheif-js](https://github.com/catdad-experiments/libheif-js) (HEIC; LGPL-3.0). ZIP: [fflate](https://github.com/101arrowz/fflate) (MIT).
 
 ## License
 MIT for this project's code.

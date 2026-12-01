@@ -78,6 +78,8 @@ export async function output(page: Page, name: string, points: [number, number][
 
 export const isJpeg = (o: Output) => o.magic.startsWith('ffd8ff');
 export const isPng = (o: Output) => o.magic.startsWith('89504e47');
+/** ISO-BMFF `ftyp` box with the `avif` brand. */
+export const isAvif = (o: Output) => o.magic.slice(8, 24) === '6674797061766966';
 export const isWebp = (o: Output) => o.magic.startsWith('52494646') && o.magic.slice(16, 24) === '57454250';
 
 /** Rough colour match: each channel within `tol`. */

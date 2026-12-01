@@ -19,7 +19,8 @@ export function countColorsUpTo(data: Uint8ClampedArray, limit: number): number 
 
 /**
  * Pick the output format.
- * Transparency always wins: few colours → lossless palette PNG (oxipng), otherwise WebP with alpha.
+ * PNG, WebP and AVIF are kept as chosen (all support alpha). For Auto and JPEG, transparency wins:
+ * few colours → lossless palette PNG (oxipng), otherwise WebP with alpha.
  */
 export function chooseFormat(
   choice: FormatChoice,
@@ -27,7 +28,7 @@ export function chooseFormat(
   hasAlpha: boolean,
   fewColors: boolean,
 ): OutputFormat {
-  if (choice === 'png' || choice === 'webp') return choice;
+  if (choice === 'png' || choice === 'webp' || choice === 'avif') return choice;
   if (hasAlpha) return fewColors ? 'png' : 'webp';
   return choice === 'jpeg' ? 'jpeg' : opaqueFormat;
 }
