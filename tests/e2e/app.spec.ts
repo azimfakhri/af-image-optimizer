@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
-import { addFiles, expect, fixture, isJpeg, isPng, isWebp, near, output, row, selectPreset, test } from './helpers.ts';
+import { addFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, near, output, row, selectPreset, test } from './helpers.ts';
 
 const sizeOf = (name: string) => statSync(fixture(name)).size;
 
@@ -58,6 +58,30 @@ test('treats an RGBA PNG with no transparent pixels as a photo', async ({ page }
   const o = await output(page, 'opaque-rgba.png');
   expect(isWebp(o)).toBe(true);
   expect(o.size).toBeLessThan(sizeOf('opaque-rgba.png'));
+});
+
+test('encodes AVIF with smart quality', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.jpg']);
+  const o = await output(page, 'landscape.jpg');
+  expect(isAvif(o)).toBe(true);
+  expect(o.type).toBe('image/avif');
+  expect([o.width, o.height]).toEqual([1600, 1067]);
+  expect(o.size).toBeLessThan(sizeOf('landscape.jpg') / 3);
+  const [, ssim] = (await row(page, 'landscape.jpg').textContent())!.match(/SSIM (\d\.\d+)/)!;
+  expect(Number(ssim)).toBeGreaterThanOrEqual(0.98);
+});
+
+test('AVIF keeps transparency', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['logo-transparent.png']);
+  const o = await output(page, 'logo-transparent.png', [
+    [0.01, 0.01],
+    [0.5, 0.5],
+  ]);
+  expect(isAvif(o)).toBe(true);
+  expect(o.pixels[0][3]).toBe(0);
+  expect(o.pixels[1][3]).toBe(255);
 });
 
 test('never returns a bigger file', async ({ page }) => {

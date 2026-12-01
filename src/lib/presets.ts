@@ -1,6 +1,6 @@
 import type { CropPosition, Fit } from './geometry';
 
-export type OutputFormat = 'jpeg' | 'webp' | 'png';
+export type OutputFormat = 'jpeg' | 'webp' | 'png' | 'avif';
 export type FormatChoice = OutputFormat | 'auto';
 export type QualityMode = 'smart' | 'fixed' | 'target';
 

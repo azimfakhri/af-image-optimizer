@@ -65,6 +65,9 @@ describe('settingsFromParams', () => {
       targetKB: 150,
     });
   });
+  it('accepts avif as a format', () => {
+    expect(from({ format: 'avif' }).settings).toEqual({ format: 'avif' });
+  });
   it('skips invalid values and reports them', () => {
     const r = from({ 'max-width': 'big', fit: 'stretch', quality: '101', 'crop-position': 'middle' });
     expect(r.settings).toEqual({});
@@ -109,6 +112,8 @@ describe('pixels', () => {
     expect(chooseFormat('jpeg', 'webp', true, true)).toBe('png');
     expect(chooseFormat('jpeg', 'webp', true, false)).toBe('webp');
     expect(chooseFormat('png', 'webp', false, false)).toBe('png');
+    expect(chooseFormat('avif', 'webp', false, false)).toBe('avif');
+    expect(chooseFormat('avif', 'jpeg', true, true)).toBe('avif'); // AVIF keeps alpha
   });
 });
 

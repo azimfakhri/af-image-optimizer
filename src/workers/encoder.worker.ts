@@ -6,10 +6,10 @@ import resize from '@jsquash/resize';
 import { computeGeometry, formatAspect } from '../lib/geometry';
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../lib/pixels';
 import type { OutputFormat, Settings } from '../lib/presets';
-import { searchSmart, searchTarget } from '../lib/search';
+import { QUALITY_RANGE, searchSmart, searchTarget } from '../lib/search';
 import { ssim, toLuma, type Luma } from '../lib/ssim';
 import { stripJpeg, stripPng } from '../lib/strip';
-import type { JobRequest, JobResponse, JobSuccess } from './protocol';
+import { MIME, type JobRequest, type JobResponse, type JobSuccess } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -34,7 +34,13 @@ const encoders: Record<OutputFormat, Encoder> = {
   webp: (img, q, final) =>
     encodeWebp(img, { quality: q, method: final ? 6 : 4, use_sharp_yuv: 1, alpha_quality: 100 }),
   png: (img) => optimisePng(img, { level: 2, optimiseAlpha: true }),
+  // Same idea as WebP: speed 8 while searching, speed 6 (libavif's default) for the final encode.
+  // Lazy chunk: the codec is ~3.5 MB of WASM (inlined in the npm build), so only AVIF users load it.
+  avif: async (img, q, final) => (await import('./avif')).encodeAvif(img, { quality: q, speed: final ? 6 : 8, enableSharpYUV: true }),
 };
+
+/** Formats whose final encode differs from the search encodes, so the chosen quality is re-encoded. */
+const REENCODE: ReadonlySet<OutputFormat> = new Set(['webp', 'avif']);
 
 function canvas2d(w: number, h: number) {
   const c = new OffscreenCanvas(w, h);
@@ -143,22 +149,25 @@ async function run(job: JobRequest): Promise<JobSuccess> {
     buffer = await enc(img, quality, true);
   } else if (s.mode === 'smart') {
     const ref = await lumaOf(img, img.width, img.height);
-    const mime = format === 'jpeg' ? 'image/jpeg' : 'image/webp';
+    const [lo, hi] = QUALITY_RANGE[format].smart;
     const r = await searchSmart(
       (q) => enc(img, q, false),
-      async (bytes) => ssim(ref, await lumaOf(new Blob([bytes], { type: mime }), img.width, img.height)),
+      async (bytes) => ssim(ref, await lumaOf(new Blob([bytes], { type: MIME[format] }), img.width, img.height)),
       s.ssimTarget,
+      lo,
+      hi,
     );
     quality = r.quality;
     score = r.ssim;
-    buffer = format === 'webp' ? await enc(img, r.quality, true) : r.bytes;
+    buffer = REENCODE.has(format) ? await enc(img, r.quality, true) : r.bytes;
   } else {
     // Never spend more bytes than the original, even if the target allows it. HEIC is the exception:
     // it's converted for compatibility, and JPEG/WebP can't match HEVC's compression.
     const maxBytes = job.inputFormat === 'heic' ? s.targetKB * 1024 : Math.min(s.targetKB * 1024, job.file.size);
+    const [lo, hi] = QUALITY_RANGE[format].target;
     let found: { quality: number; bytes: ArrayBuffer } | null = null;
     for (let round = 0; round < 5; round++) {
-      found = await searchTarget((q) => enc(img, q, false), maxBytes);
+      found = await searchTarget((q) => enc(img, q, false), maxBytes, lo, hi);
       if (found) break;
       if (round === 4) break;
       img = await lanczos(img, Math.max(1, Math.round(img.width * 0.85)), Math.max(1, Math.round(img.height * 0.85)));
@@ -169,7 +178,7 @@ async function run(job: JobRequest): Promise<JobSuccess> {
     outH = img.height;
     quality = found.quality;
     buffer = found.bytes;
-    if (format === 'webp') {
+    if (REENCODE.has(format)) {
       const final = await enc(img, found.quality, true);
       if (final.byteLength <= maxBytes) buffer = final;
     }

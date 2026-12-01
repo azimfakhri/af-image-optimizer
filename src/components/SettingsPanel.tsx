@@ -125,10 +125,11 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
 
       <fieldset className="space-y-2">
         <legend className="label">Format</legend>
-        <select className="input w-full" value={s.format} onChange={(e) => onChange({ format: e.target.value as FormatChoice })}>
+        <select aria-label="Output format" className="input w-full" value={s.format} onChange={(e) => onChange({ format: e.target.value as FormatChoice })}>
           <option value="auto">Auto ({s.opaqueFormat === 'jpeg' ? 'JPEG' : 'WebP'}, PNG/WebP if transparent)</option>
           <option value="jpeg">JPEG</option>
           <option value="webp">WebP</option>
+          <option value="avif">AVIF (smallest, slower)</option>
           <option value="png">PNG (lossless)</option>
         </select>
         <input
@@ -167,16 +168,17 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           </div>
         )}
         {s.mode === 'fixed' && (
-          <label className="flex items-center gap-3 text-sm">
+          <label className="flex flex-wrap items-center gap-3 text-sm">
             <input
               type="range"
-              min={40}
+              min={s.format === 'avif' ? 20 : 40}
               max={100}
               value={s.quality}
               onChange={(e) => onChange({ quality: +e.target.value })}
               className="w-48 accent-[var(--accent)]"
             />
             <span className="tabular-nums">{s.quality}</span>
+            {s.format === 'avif' && <span className="text-muted">AVIF's scale runs lower: 50–60 is typical.</span>}
           </label>
         )}
         {s.mode === 'target' && (
