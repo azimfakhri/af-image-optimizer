@@ -6,7 +6,28 @@ import { DEFAULT_PRESET_ID, getPreset, type OutputFormat, type Settings } from '
 
 export const MAX_FILES = 500;
 
+export interface Variant {
+  file: File;
+  /** Output path relative to the picked root. */
+  path: string;
+  width: number;
+  height: number;
+}
+
+export interface VariantSet {
+  format: OutputFormat;
+  /** Ascending by width; the last is `Result.blob`'s size. */
+  variants: Variant[];
+}
+
+/** Responsive export: extra widths below the full-size output, optional JPEG fallback set. */
+export interface SrcsetConfig {
+  widths: number[];
+  fallback: boolean;
+}
+
 export interface Result {
+  /** The full-size output (the largest variant in srcset mode). */
   blob: File;
   url: string;
   /** Output path relative to the picked root (folders kept). */
@@ -21,6 +42,15 @@ export interface Result {
   fallback: boolean;
   notes: string[];
   ms: number;
+  /** Srcset mode only: chosen format first, then the fallback. */
+  sets?: VariantSet[];
+  /** Srcset mode only: `<img srcset>` / `<picture>` HTML for the given `sizes`. */
+  html?: (sizes: string) => string;
+}
+
+/** Every file a result produces (all variants in srcset mode). */
+export function resultFiles(r: Result): { path: string; blob: Blob }[] {
+  return r.sets ? r.sets.flatMap((s) => s.variants.map((v) => ({ path: v.path, blob: v.file }))) : [{ path: r.path, blob: r.blob }];
 }
 
 export type Status = 'detecting' | 'queued' | 'processing' | 'done' | 'error' | 'rejected';
@@ -89,9 +119,11 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const [pinned] = useState<Partial<Settings>>(() => fixed ?? {});
   const [settings, setSettingsState] = useState<Settings>(() => ({ ...getPreset(initialPresetId).settings, ...pinned }));
   const [notice, setNotice] = useState<string | null>(null);
+  const [srcset, setSrcset] = useState<SrcsetConfig | null>(null);
 
   const optimizer = useRef<Optimizer | null>(null);
   const settingsRef = useRef(settings);
+  const srcsetRef = useRef(srcset);
   const itemsRef = useRef(items);
   useEffect(() => {
     itemsRef.current = items;
@@ -109,13 +141,16 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     dispatch({ type: 'patch', id: it.id, patch: { status: 'processing', error: undefined } });
     try {
       optimizer.current ??= createOptimizer();
-      const r = await optimizer.current.optimize(it.file, s, { signal: ctl.signal, probe: it.probe });
+      const call = { signal: ctl.signal, probe: it.probe };
+      const cfg = srcsetRef.current;
+      const set = cfg ? await optimizer.current.srcset(it.file, s, { ...call, widths: cfg.widths, fallback: cfg.fallback ? 'jpeg' : undefined }) : null;
+      const r = set ? set.sets[0].variants[set.sets[0].variants.length - 1] : await optimizer.current.optimize(it.file, s, call);
       if (runs.current.get(it.id) !== ctl) return;
-      const slash = it.relativePath.lastIndexOf('/');
+      const dir = it.relativePath.slice(0, it.relativePath.lastIndexOf('/') + 1);
       const result: Result = {
         blob: r.file,
         url: URL.createObjectURL(r.file),
-        path: it.relativePath.slice(0, slash + 1) + r.file.name,
+        path: dir + r.file.name,
         format: r.format,
         width: r.width,
         height: r.height,
@@ -126,6 +161,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         fallback: r.fallback,
         notes: r.notes,
         ms: r.ms,
+        ...(set && {
+          sets: set.sets.map((x) => ({
+            format: x.format,
+            variants: x.variants.map((v) => ({ file: v.file, path: dir + v.file.name, width: v.width, height: v.height })),
+          })),
+          html: (sizes: string) => set.html({ sizes }),
+        }),
       };
       dispatch({ type: 'patch', id: it.id, patch: { status: 'done', result } });
     } catch (e) {
@@ -169,10 +211,11 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     [process],
   );
 
-  // Re-run every processable file when global settings change (debounced). Per-file overrides are cleared.
+  // Re-run every processable file when global settings or the srcset config change (debounced). Per-file overrides are cleared.
   const firstRun = useRef(true);
   useEffect(() => {
     settingsRef.current = settings;
+    srcsetRef.current = srcset;
     if (firstRun.current) {
       firstRun.current = false;
       return;
@@ -182,7 +225,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
       for (const it of itemsRef.current) if (it.probe && it.status !== 'rejected') process({ ...it, override: undefined });
     }, 350);
     return () => clearTimeout(t);
-  }, [settings, process]);
+  }, [settings, srcset, process]);
 
   useEffect(() => () => optimizer.current?.dispose(), []);
 
@@ -245,7 +288,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   }, []);
 
   return {
-    items, presetId, settings, notice, setNotice,
+    items, presetId, settings, notice, setNotice, srcset, setSrcset,
     addFiles, selectPreset, updateSettings, setOverride, retry, cancelAll, remove, clear, reference,
   };
 }

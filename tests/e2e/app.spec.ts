@@ -149,3 +149,50 @@ test('downloads every output in a ZIP', async ({ page }) => {
   const files = unzipSync(new Uint8Array(await readFile(await dl.path())));
   expect(Object.keys(files).sort()).toEqual(['landscape.webp', 'logo-transparent.png']);
 });
+
+test('exports responsive sizes with an <img srcset> snippet', async ({ page }) => {
+  await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
+  await addFiles(page, ['landscape.jpg']);
+  const o = await output(page, 'landscape.jpg');
+  expect([o.width, o.height]).toEqual([1600, 1067]);
+  const r = row(page, 'landscape.jpg');
+  await expect(r).toContainText(/WEBP: 600w .* · 1200w .* · 1600w/);
+  await r.getByText('HTML', { exact: true }).click();
+  await expect(r.getByLabel('HTML for landscape.jpg')).toHaveValue(
+    '<img src="landscape-1600w.webp" srcset="landscape-600w.webp 600w, landscape-1200w.webp 1200w, landscape-1600w.webp 1600w" ' +
+      'sizes="100vw" width="1600" height="1067" alt="" loading="lazy" decoding="async">',
+  );
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all (ZIP)' }).click()]);
+  const files = unzipSync(new Uint8Array(await readFile(await dl.path())));
+  expect(Object.keys(files).sort()).toEqual(['landscape-1200w.webp', 'landscape-1600w.webp', 'landscape-600w.webp']);
+});
+
+test('srcset with JPEG fallback builds a <picture> and keeps the crop', async ({ page }) => {
+  await selectPreset(page, 'WhatsApp / Facebook');
+  await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
+  await page.getByRole('checkbox', { name: /JPEG fallback/ }).check();
+  await page.getByLabel('Output format').selectOption('webp');
+  await page.getByLabel('Sizes attribute').fill('50vw');
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const r = row(page, 'landscape.jpg');
+  await expect(r).toContainText(/JPEG: 600w .* · 1200w/);
+  await r.getByText('HTML', { exact: true }).click();
+  const html = await r.getByLabel('HTML for landscape.jpg').inputValue();
+  expect(html.split('\n')).toEqual([
+    '<picture>',
+    '  <source type="image/webp" srcset="landscape-600w.webp 600w, landscape-1200w.webp 1200w" sizes="50vw">',
+    '  <img src="landscape-1200w.jpg" srcset="landscape-600w.jpg 600w, landscape-1200w.jpg 1200w" sizes="50vw" width="1200" height="630" alt="" loading="lazy" decoding="async">',
+    '</picture>',
+  ]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), r.getByRole('button', { name: /^Download / }).click()]);
+  expect(dl.suggestedFilename()).toBe('landscape-srcset.zip');
+  const files = unzipSync(new Uint8Array(await readFile(await dl.path())));
+  expect(Object.keys(files).sort()).toEqual(['landscape-1200w.jpg', 'landscape-1200w.webp', 'landscape-600w.jpg', 'landscape-600w.webp']);
+  // The 600 px variants keep the 1200×630 crop ratio.
+  const dims = await page.evaluate(async (bytes) => {
+    const b = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    return [b.width, b.height];
+  }, [...files['landscape-600w.jpg']]);
+  expect(dims).toEqual([600, 315]);
+});

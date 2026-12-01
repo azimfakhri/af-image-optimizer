@@ -4,13 +4,14 @@ import { DropZone } from './components/DropZone';
 import { FileRow } from './components/FileRow';
 import { PresetBar } from './components/PresetBar';
 import { SettingsPanel } from './components/SettingsPanel';
+import { SrcsetPanel } from './components/SrcsetPanel';
 import { ThemeToggle } from './components/ThemeToggle';
 import { canSaveToFolder, saveToFolder } from './lib/folderOutput';
 import { formatBytes, formatChange } from './lib/format';
 import { formatAspect } from './lib/geometry';
 import type { Settings } from './lib/presets';
 import { buildZip, download } from './lib/zip';
-import { useOptimizer, type Item } from './store';
+import { resultFiles, useOptimizer, type Item } from './store';
 
 export interface AppProps {
   initialPreset?: string;
@@ -39,6 +40,7 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
   const o = useOptimizer(initialPreset, settings);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
+  const [sizes, setSizes] = useState('100vw');
 
   const done = useMemo(() => o.items.filter((i) => i.status === 'done' && i.result), [o.items]);
   const working = o.items.some((i) => i.status === 'detecting' || i.status === 'queued' || i.status === 'processing');
@@ -46,7 +48,7 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
     () => ({ before: done.reduce((n, i) => n + i.file.size, 0), after: done.reduce((n, i) => n + i.result!.blob.size, 0) }),
     [done],
   );
-  const outputs = () => done.map((i) => ({ path: i.result!.path, blob: i.result!.blob }));
+  const outputs = () => done.flatMap((i) => resultFiles(i.result!));
   const comparedItem = comparing ? o.items.find((i) => i.id === comparing) : undefined;
 
   const zipAll = async () => {
@@ -61,7 +63,8 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
   const saveAll = async () => {
     setBusyAction('Saving…');
     try {
-      const n = await saveToFolder(outputs(), (k) => setBusyAction(`Saving ${k}/${done.length}…`));
+      const files = outputs();
+      const n = await saveToFolder(files, (k) => setBusyAction(`Saving ${k}/${files.length}…`));
       if (n !== null) o.setNotice(`Saved ${n} file${n === 1 ? '' : 's'} to the chosen folder.`);
     } catch (e) {
       o.setNotice(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
@@ -84,6 +87,7 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
           </summary>
           <div className="mt-2">
             <SettingsPanel s={o.settings} onChange={o.updateSettings} />
+            {!embedded && !onUse && <SrcsetPanel config={o.srcset} onChange={o.setSrcset} sizes={sizes} onSizes={setSizes} />}
           </div>
         </details>
       </section>
@@ -103,7 +107,7 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
         <>
           <ul className="space-y-2" aria-label="Files">
             {o.items.map((it) => (
-              <FileRow key={it.id} item={it} onRemove={o.remove} onCompare={setComparing} onRetry={o.retry} />
+              <FileRow key={it.id} item={it} sizes={sizes} onRemove={o.remove} onCompare={setComparing} onRetry={o.retry} />
             ))}
           </ul>
           <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur">

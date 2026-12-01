@@ -125,7 +125,7 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
 
       <fieldset className="space-y-2">
         <legend className="label">Format</legend>
-        <select className="input w-full" value={s.format} onChange={(e) => onChange({ format: e.target.value as FormatChoice })}>
+        <select aria-label="Output format" className="input w-full" value={s.format} onChange={(e) => onChange({ format: e.target.value as FormatChoice })}>
           <option value="auto">Auto ({s.opaqueFormat === 'jpeg' ? 'JPEG' : 'WebP'}, PNG/WebP if transparent)</option>
           <option value="jpeg">JPEG</option>
           <option value="webp">WebP</option>
