@@ -31,7 +31,7 @@ src/
     embed-main.tsx           iframe page (/embed): postMessage results to ?origin=
   App.tsx, main.tsx          UI shell (App props: initialPreset, embedded, onUse)
   store.ts                   useOptimizer(): items, settings, per-file overrides, retry/cancel; built on core
-  components/                DropZone, PresetBar, SettingsPanel, FileRow, CompareModal, ThemeToggle
+  components/                DropZone, PresetBar, SettingsPanel, SrcsetPanel, FileRow, CompareModal, ThemeToggle
   workers/encoder.worker.ts  decode → crop → Lanczos3 → alpha scan → encode (fixed | smart | target) → never-bigger fallback
   workers/protocol.ts        worker message types, MIME/extension maps
   workers/heic.ts            lazy libheif decoder for browsers without native HEIC (LGPL, separate chunk)
@@ -40,6 +40,7 @@ src/
     presets.ts               preset definitions; Settings type
     geometry.ts              inside/cover crop, minAspect/maxAspect clamp, crop position, never upscales
     params.ts                kebab-case settings for web component attributes and iframe URL params
+    srcset.ts                responsive widths, per-variant settings, <img srcset>/<picture> HTML
     pixels.ts                transparency scan, colour count, chooseFormat
     ssim.ts, search.ts       SSIM on luma; binary searches for smart quality and target size
     strip.ts                 lossless JPEG/PNG metadata strip (used by the fallback)
@@ -68,6 +69,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
 - jSquash packages must stay in `optimizeDeps.exclude` in `vite.config.ts`, because they load `.wasm` via `import.meta.url`.
 - `store.ts` keeps one AbortController per item; results from superseded runs are dropped.
+- **Srcset:** the current settings' output is the largest variant; smaller widths reuse its crop (`variantSettings`). Variants are named by actual width (`-600w`). The srcset config lives in the store, not in `Settings`, so it survives preset switches and isn't exposed to embeds.
 - The worker URL comes from `?worker&url`; `startWorker()` wraps cross-origin URLs (CDN) in a same-origin blob shim. The library build uses `base: './'` so the URL is `import.meta.url`-relative and the WASM is inlined.
 - Keep the CSP in `vercel.json` working: no inline scripts in HTML (use `type="module"`, which Vite bundles), no third-party origins.
 - All runtime code is bundled into the package, so dependencies live in devDependencies.
@@ -81,4 +83,4 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.
-Skipped for now: SEO landing pages. Published to npm (0.1.0). HEIC input done. Phase 2: AVIF output, crop/focal point, srcset/`<picture>` + LQIP export, saved presets, PWA.
+Skipped for now: SEO landing pages. Published to npm (0.1.0). HEIC input done. Srcset/`<picture>` export done. Phase 2: AVIF output, crop/focal point, LQIP export, saved presets, PWA.

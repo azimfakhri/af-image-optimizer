@@ -60,6 +60,7 @@ The server's only job is to serve static files once: about 1.5 MB of JS and WASM
 ## Features
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
 - Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file.
+- **Responsive sizes:** export 600/1200/1800/2400 px variants (or your own widths, up to the preset size) with an optional JPEG fallback, plus a ready `<img srcset>` / `<picture>` snippet to copy.
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
 - Format detection from file bytes, so `.jfif` and renamed files are handled. Animated WebP and GIF are rejected with a message.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox load a libheif WebAssembly decoder (about 700 KB gzipped) only when you add a HEIC file.
@@ -114,6 +115,20 @@ await optimize(file, { maxAspect: '16:9', cropPosition: 'left' }); // trim panor
 Aspect limits are applied after EXIF rotation, so a phone photo stored sideways is judged by how it displays. The result's `notes` say when a crop happened (`Cropped to 4:3.`).
 
 **Before optimizing:** `probe(file)` reads the header only and returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front.
+
+**Responsive images (srcset):** `srcset()` encodes the full-size output plus each smaller width (one pool job per width) and builds the HTML. Files are named `photo-600w.webp`, `photo-1200w.webp`, …
+
+```ts
+const optimizer = createOptimizer();
+const set = await optimizer.srcset(file, { preset: 'hero' });           // 600, 1200, 1800, 2400 w
+const withFallback = await optimizer.srcset(file, { preset: 'content' }, { widths: [480, 960], fallback: 'jpeg' });
+
+set.sets[0].variants;                 // OptimizeResult[], ascending; the last is the full size
+withFallback.html({ sizes: '(min-width: 1024px) 50vw, 100vw', alt: 'Harbour at dusk', base: '/img/' });
+// <picture><source type="image/webp" srcset="…"> <img src="/img/photo-1600w.jpg" srcset="…" sizes="…" width=… height=…></picture>
+```
+
+The preset's size is the largest variant; requested widths at or above it (or within 10 % of it) are skipped, so nothing is upscaled. `fallback: 'jpeg'` adds a JPEG set (PNG for flat transparent images) and is skipped when the output is already JPEG.
 
 **Batches, cancellation and errors:**
 

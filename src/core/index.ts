@@ -11,10 +11,11 @@ import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
 import { getPreset, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
+import { SRCSET_WIDTHS, srcsetHtml, variantSettings, variantWidths, type SnippetOptions, type SrcsetSource } from '../lib/srcset';
 import { EXT, MIME } from '../workers/protocol';
 
-export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect };
-export type { InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition };
+export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS };
+export type { InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 /** Hard cap on decoded source size (megapixels). */
@@ -114,8 +115,33 @@ export interface CallOptions {
   probe?: Probe;
 }
 
+export interface SrcsetCallOptions extends CallOptions {
+  /** Widths below the full-size output to also export. Default 600, 1200, 1800, 2400. */
+  widths?: readonly number[];
+  /** Also export every width as JPEG (PNG for flat transparent images) for a `<picture>` fallback. Skipped when the output already is JPEG. */
+  fallback?: 'jpeg';
+}
+
+export interface SrcsetSet {
+  format: OutputFormat;
+  /** Ascending by width; the last is the full-size output. Files are named `photo-600w.webp`, … */
+  variants: OptimizeResult[];
+}
+
+export interface SrcsetResult {
+  /** The chosen format first, then the fallback (if any). */
+  sets: SrcsetSet[];
+  /** `<img srcset>`, or `<picture>` when there's a fallback. */
+  html(options?: SnippetOptions): string;
+}
+
 export interface Optimizer {
   optimize(file: Blob, options?: OptimizeOptions, call?: CallOptions): Promise<OptimizeResult>;
+  /**
+   * Responsive variants: the full-size output (as `options` would produce it) plus each smaller width,
+   * one pool job per width, and the HTML to use them.
+   */
+  srcset(file: Blob, options?: OptimizeOptions, call?: SrcsetCallOptions): Promise<SrcsetResult>;
   /** The resized, unencoded crop (what the optimised file is compared against). Caller must close() it. */
   reference(file: Blob, options?: OptimizeOptions, call?: CallOptions): Promise<ImageBitmap>;
   optimizeAll(
@@ -178,6 +204,38 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
         notes: res.notes,
         ms: res.ms,
       };
+    },
+    async srcset(file, options, call = {}) {
+      const { widths = SRCSET_WIDTHS, fallback, ...rest } = call;
+      const info = rest.probe ?? (await probe(file));
+      const base = resolveSettings(options);
+      const name = rest.name ?? (file instanceof File ? file.name : 'image');
+      const c: CallOptions = { ...rest, probe: info, name };
+      // Name by the actual width: target mode may downscale further. Drop duplicates that creates.
+      const named = (rs: OptimizeResult[]): OptimizeResult[] =>
+        rs
+          .filter((r, i) => rs.findIndex((x) => x.width === r.width) === i)
+          .map((r) => ({
+            ...r,
+            file: new File([r.file], outputName(name, EXT[r.format], `${base.suffix}-${r.width}w`), { type: MIME[r.format] }),
+          }));
+
+      const full = await api.optimize(file, base, c);
+      const sizes = variantWidths(full.width, widths).slice(0, -1);
+      const enc = (s: Settings, w: number) => api.optimize(file, variantSettings(s, full, w), c);
+      const wantFallback = fallback === 'jpeg' && full.format !== 'jpeg';
+      const [smaller, backup] = await Promise.all([
+        Promise.all(sizes.map((w) => enc(base, w))),
+        wantFallback ? Promise.all([...sizes, full.width].map((w) => enc({ ...base, format: 'jpeg' }, w))) : null,
+      ]);
+      const sets: SrcsetSet[] = [{ format: full.format, variants: named([...smaller, full].sort((a, b) => a.width - b.width)) }];
+      // A transparent photo asked for as JPEG comes back as WebP, which is no fallback.
+      if (backup && backup[0].format !== full.format) sets.push({ format: backup[0].format, variants: named(backup) });
+      const sources: SrcsetSource[] = sets.map((s) => ({
+        mime: MIME[s.format],
+        candidates: s.variants.map((v) => ({ name: v.file.name, width: v.width, height: v.height })),
+      }));
+      return { sets, html: (o) => srcsetHtml(sources, o) };
     },
     async reference(file, options, call = {}) {
       const { res } = await submit('reference', file, options, call);

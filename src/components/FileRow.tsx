@@ -1,16 +1,55 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
+import { baseName } from '../lib/naming';
 import { formatBytes, formatChange } from '../lib/format';
-import { download } from '../lib/zip';
-import type { Item } from '../store';
+import { buildZip, download } from '../lib/zip';
+import { resultFiles, type Item, type Result } from '../store';
 
 interface Props {
   item: Item;
+  /** `sizes` attribute for the srcset snippet. */
+  sizes: string;
   onRemove: (id: string) => void;
   onCompare: (id: string) => void;
   onRetry: (id: string) => void;
 }
 
-export const FileRow = memo(function FileRow({ item, onRemove, onCompare, onRetry }: Props) {
+/** srcset mode: the HTML snippet, read-only, with a copy button. */
+function Snippet({ r, sizes, name }: { r: Result; sizes: string; name: string }) {
+  const [copied, setCopied] = useState(false);
+  const html = r.html!(sizes);
+  return (
+    <details className="mt-1 text-xs">
+      <summary className="cursor-pointer text-muted select-none">HTML</summary>
+      <textarea
+        readOnly
+        aria-label={`HTML for ${name}`}
+        className="input mt-1 h-28 w-full font-mono text-xs"
+        value={html}
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      <button
+        type="button"
+        className="btn mt-1"
+        onClick={() =>
+          navigator.clipboard.writeText(html).then(
+            () => (setCopied(true), setTimeout(() => setCopied(false), 1500)),
+            () => setCopied(false),
+          )
+        }
+      >
+        {copied ? 'Copied' : 'Copy HTML'}
+      </button>
+    </details>
+  );
+}
+
+async function downloadResult(r: Result) {
+  if (!r.sets) return download(r.blob, r.blob.name);
+  const files = resultFiles(r).map((f) => ({ ...f, path: f.path.slice(f.path.lastIndexOf('/') + 1) }));
+  download(await buildZip(files), `${baseName(r.blob.name).replace(/-\d+w$/, '')}-srcset.zip`);
+}
+
+export const FileRow = memo(function FileRow({ item, sizes, onRemove, onCompare, onRetry }: Props) {
   const r = item.result;
   const busy = item.status === 'detecting' || item.status === 'queued' || item.status === 'processing';
   const done = item.status === 'done' && r;
@@ -46,6 +85,16 @@ export const FileRow = memo(function FileRow({ item, onRemove, onCompare, onRetr
               {r.ssim !== undefined && ` · SSIM ${r.ssim.toFixed(3)}`}
               {r.notes.length > 0 && ` · ${r.notes.join(' ')}`}
             </p>
+            {r.sets && (
+              <>
+                {r.sets.map((s) => (
+                  <p key={s.format} className="truncate text-xs text-muted">
+                    {s.format.toUpperCase()}: {s.variants.map((v) => `${v.width}w ${formatBytes(v.file.size)}`).join(' · ')}
+                  </p>
+                ))}
+                <Snippet r={r} sizes={sizes} name={item.relativePath} />
+              </>
+            )}
           </>
         )}
       </div>
@@ -55,7 +104,7 @@ export const FileRow = memo(function FileRow({ item, onRemove, onCompare, onRetr
             <button type="button" className="btn" onClick={() => onCompare(item.id)} aria-label={`Compare ${item.relativePath}`}>
               Compare
             </button>
-            <button type="button" className="btn" onClick={() => download(r.blob, r.blob.name)} aria-label={`Download ${r.path}`}>
+            <button type="button" className="btn" onClick={() => downloadResult(r)} aria-label={`Download ${r.path}`}>
               Download
             </button>
           </>
