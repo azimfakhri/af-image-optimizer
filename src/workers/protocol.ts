@@ -43,5 +43,5 @@ export interface JobFailure {
 
 export type JobResponse = JobSuccess | ReferenceSuccess | JobFailure;
 
-export const MIME: Record<OutputFormat, string> = { jpeg: 'image/jpeg', webp: 'image/webp', png: 'image/png' };
-export const EXT: Record<OutputFormat, string> = { jpeg: 'jpg', webp: 'webp', png: 'png' };
+export const MIME: Record<OutputFormat, string> = { jpeg: 'image/jpeg', webp: 'image/webp', png: 'image/png', avif: 'image/avif' };
+export const EXT: Record<OutputFormat, string> = { jpeg: 'jpg', webp: 'webp', png: 'png', avif: 'avif' };

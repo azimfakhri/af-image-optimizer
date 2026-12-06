@@ -36,7 +36,7 @@ const parsers: Record<(typeof SETTING_PARAMS)[number], [keyof Settings, (v: stri
   'max-width': ['maxWidth', posInt(1, 20000)],
   'max-height': ['maxHeight', posInt(1, 20000)],
   fit: ['fit', oneOf('inside', 'cover')],
-  format: ['format', oneOf('auto', 'jpeg', 'webp', 'png')],
+  format: ['format', oneOf('auto', 'jpeg', 'webp', 'png', 'avif')],
   mode: ['mode', oneOf('smart', 'fixed', 'target')],
   quality: ['quality', posInt(1, 100)],
   'target-kb': ['targetKB', posInt(1, 100000)],
