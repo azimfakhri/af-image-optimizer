@@ -10,7 +10,7 @@ import { PROBE_BYTES, readDimensions, readOrientation } from '../lib/dimensions'
 import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '../lib/geometry';
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
-import { getPreset, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
+import { getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
 import { SRCSET_WIDTHS, srcsetHtml, variantSettings, variantWidths, type SnippetOptions, type SrcsetSource } from '../lib/srcset';
 import { EXT, MIME } from '../workers/protocol';
 
@@ -101,7 +101,7 @@ export function resolveSettings(opts: OptimizeOptions = {}): Settings {
   if ('minAspect' in opts) overrides.minAspect = minAspect === undefined ? undefined : parseAspect(minAspect);
   if ('maxAspect' in opts) overrides.maxAspect = maxAspect === undefined ? undefined : parseAspect(maxAspect);
   const defined = Object.fromEntries(Object.entries(overrides).filter(([k, v]) => v !== undefined || CLEARABLE.has(k)));
-  const s: Settings = { ...getPreset(preset ?? 'content').settings, ...defined };
+  const s: Settings = mergeSettings(getPreset(preset ?? 'content').settings, defined);
   if (s.minAspect && s.maxAspect && s.minAspect > s.maxAspect)
     throw new TypeError(`minAspect (${s.minAspect}) is larger than maxAspect (${s.maxAspect}).`);
   return s;
@@ -226,7 +226,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
       const wantFallback = fallback === 'jpeg' && full.format !== 'jpeg';
       const [smaller, backup] = await Promise.all([
         Promise.all(sizes.map((w) => enc(base, w))),
-        wantFallback ? Promise.all([...sizes, full.width].map((w) => enc({ ...base, format: 'jpeg' }, w))) : null,
+        wantFallback ? Promise.all([...sizes, full.width].map((w) => enc(mergeSettings(base, { format: 'jpeg' }), w))) : null,
       ]);
       const sets: SrcsetSet[] = [{ format: full.format, variants: named([...smaller, full].sort((a, b) => a.width - b.width)) }];
       // A transparent photo asked for as JPEG comes back as WebP, which is no fallback.

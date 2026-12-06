@@ -31,7 +31,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), vercelHeaders()],
   worker: { format: 'es' },
   // jSquash codecs load their .wasm via `new URL(..., import.meta.url)`; pre-bundling breaks that.
-  optimizeDeps: { exclude: ['@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng', '@jsquash/resize', '@jsquash/png'] },
+  optimizeDeps: { exclude: ['@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng', '@jsquash/resize', '@jsquash/png', '@jsquash/avif'] },
   build: {
     rollupOptions: {
       input: {

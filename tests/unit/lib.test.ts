@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeGeometry, formatAspect, parseAspect } from '../../src/lib/geometry';
 import { settingsFromParams } from '../../src/lib/params';
 import { pastedName, outputName, uniquePath } from '../../src/lib/naming';
+import { convertQuality, getPreset, mergeSettings, qualityRange } from '../../src/lib/presets';
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../../src/lib/pixels';
 import { searchSmart, searchTarget } from '../../src/lib/search';
 import { ssim, toLuma } from '../../src/lib/ssim';
@@ -65,6 +66,9 @@ describe('settingsFromParams', () => {
       targetKB: 150,
     });
   });
+  it('accepts avif as a format', () => {
+    expect(from({ format: 'avif' }).settings).toEqual({ format: 'avif' });
+  });
   it('skips invalid values and reports them', () => {
     const r = from({ 'max-width': 'big', fit: 'stretch', quality: '101', 'crop-position': 'middle' });
     expect(r.settings).toEqual({});
@@ -109,6 +113,8 @@ describe('pixels', () => {
     expect(chooseFormat('jpeg', 'webp', true, true)).toBe('png');
     expect(chooseFormat('jpeg', 'webp', true, false)).toBe('webp');
     expect(chooseFormat('png', 'webp', false, false)).toBe('png');
+    expect(chooseFormat('avif', 'webp', false, false)).toBe('avif');
+    expect(chooseFormat('avif', 'jpeg', true, true)).toBe('avif'); // AVIF keeps alpha
   });
 });
 
@@ -169,5 +175,23 @@ describe('strip', () => {
     const png = new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', [1]), ...chunk('tEXt', [65]), ...chunk('IEND', [])]);
     const out = stripPng(png)!;
     expect(out.length).toBe(png.length - 13);
+  });
+});
+
+describe('quality across formats', () => {
+  it('converts between the JPEG/WebP and AVIF scales, clamped to the new range', () => {
+    expect(convertQuality(80, 'auto', 'avif')).toBe(55);
+    expect(convertQuality(40, 'webp', 'avif')).toBe(20);
+    expect(convertQuality(25, 'avif', 'jpeg')).toBe(50);
+    expect(convertQuality(10, 'avif', 'webp')).toBe(qualityRange('webp')[0]);
+    expect(convertQuality(80, 'jpeg', 'webp')).toBe(80);
+  });
+  it('mergeSettings carries quality on a format change unless quality is set', () => {
+    const s = getPreset('content').settings;
+    const avif = mergeSettings(s, { format: 'avif' });
+    expect(avif.quality).toBe(55);
+    expect(mergeSettings(avif, { format: 'jpeg' }).quality).toBe(80);
+    expect(mergeSettings(s, { format: 'avif', quality: 30 }).quality).toBe(30);
+    expect(mergeSettings(avif, { mode: 'fixed' }).quality).toBe(55);
   });
 });

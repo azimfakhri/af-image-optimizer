@@ -6,10 +6,10 @@ import resize from '@jsquash/resize';
 import { computeGeometry, formatAspect } from '../lib/geometry';
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../lib/pixels';
 import type { OutputFormat, Settings } from '../lib/presets';
-import { searchSmart, searchTarget } from '../lib/search';
+import { QUALITY_RANGE, searchSmart, searchTarget } from '../lib/search';
 import { ssim, toLuma, type Luma } from '../lib/ssim';
 import { stripJpeg, stripPng } from '../lib/strip';
-import type { JobRequest, JobResponse, JobSuccess } from './protocol';
+import { MIME, type JobRequest, type JobResponse, type JobSuccess } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -34,7 +34,29 @@ const encoders: Record<OutputFormat, Encoder> = {
   webp: (img, q, final) =>
     encodeWebp(img, { quality: q, method: final ? 6 : 4, use_sharp_yuv: 1, alpha_quality: 100 }),
   png: (img) => optimisePng(img, { level: 2, optimiseAlpha: true }),
+  // Same idea as WebP: speed 8 while searching, speed 6 (libavif's default) for the final encode.
+  // Alpha at quality 100 like WebP's alpha_quality (the default ties it to the colour quality).
+  // Lazy chunk: the codec is ~3.5 MB of WASM (inlined in the npm build), so only AVIF users load it.
+  avif: async (img, q, final) =>
+    (await import('./avif')).encodeAvif(img, { quality: q, qualityAlpha: 100, speed: final ? 6 : 8, enableSharpYUV: true }),
 };
+
+let avifDecodes: Promise<boolean> | undefined;
+
+/** Some browsers (Safari 15, Edge < 121) can't decode AVIF, so smart mode can't score it. An encode error is thrown, not cached. */
+async function canDecodeAvif(): Promise<boolean> {
+  if (!avifDecodes) {
+    const bytes = await encoders.avif(new ImageData(new Uint8ClampedArray(8 * 8 * 4).fill(255), 8, 8), 50, false);
+    avifDecodes = createImageBitmap(new Blob([bytes], { type: MIME.avif })).then(
+      (b) => (b.close(), true),
+      () => false,
+    );
+  }
+  return avifDecodes;
+}
+
+/** Formats whose final encode differs from the search encodes, so the chosen quality is re-encoded. */
+const REENCODE: ReadonlySet<OutputFormat> = new Set(['webp', 'avif']);
 
 function canvas2d(w: number, h: number) {
   const c = new OffscreenCanvas(w, h);
@@ -141,24 +163,36 @@ async function run(job: JobRequest): Promise<JobSuccess> {
   } else if (s.mode === 'fixed') {
     quality = s.quality;
     buffer = await enc(img, quality, true);
+  } else if (s.mode === 'smart' && format === 'avif' && !(await canDecodeAvif())) {
+    quality = s.quality;
+    buffer = await enc(img, quality, true);
+    notes.push(`This browser can't display AVIF: saved at quality ${quality} instead of smart quality, and previews won't show.`);
   } else if (s.mode === 'smart') {
     const ref = await lumaOf(img, img.width, img.height);
-    const mime = format === 'jpeg' ? 'image/jpeg' : 'image/webp';
-    const r = await searchSmart(
-      (q) => enc(img, q, false),
-      async (bytes) => ssim(ref, await lumaOf(new Blob([bytes], { type: mime }), img.width, img.height)),
-      s.ssimTarget,
-    );
+    const scoreOf = async (bytes: ArrayBuffer) => ssim(ref, await lumaOf(new Blob([bytes], { type: MIME[format] }), img.width, img.height));
+    const [lo, hi] = QUALITY_RANGE[format].smart;
+    const r = await searchSmart((q) => enc(img, q, false), scoreOf, s.ssimTarget, lo, hi);
     quality = r.quality;
     score = r.ssim;
-    buffer = format === 'webp' ? await enc(img, r.quality, true) : r.bytes;
+    buffer = r.bytes;
+    if (REENCODE.has(format)) {
+      // The final encode differs from the scored search encode, so score it too. Keep it unless it falls
+      // short of what the search measured; either way the reported SSIM is the delivered file's.
+      const final = await enc(img, r.quality, true);
+      const finalScore = await scoreOf(final);
+      if (finalScore >= Math.min(s.ssimTarget, r.ssim)) {
+        buffer = final;
+        score = finalScore;
+      }
+    }
   } else {
     // Never spend more bytes than the original, even if the target allows it. HEIC is the exception:
     // it's converted for compatibility, and JPEG/WebP can't match HEVC's compression.
     const maxBytes = job.inputFormat === 'heic' ? s.targetKB * 1024 : Math.min(s.targetKB * 1024, job.file.size);
+    const [lo, hi] = QUALITY_RANGE[format].target;
     let found: { quality: number; bytes: ArrayBuffer } | null = null;
     for (let round = 0; round < 5; round++) {
-      found = await searchTarget((q) => enc(img, q, false), maxBytes);
+      found = await searchTarget((q) => enc(img, q, false), maxBytes, lo, hi);
       if (found) break;
       if (round === 4) break;
       img = await lanczos(img, Math.max(1, Math.round(img.width * 0.85)), Math.max(1, Math.round(img.height * 0.85)));
@@ -169,20 +203,21 @@ async function run(job: JobRequest): Promise<JobSuccess> {
     outH = img.height;
     quality = found.quality;
     buffer = found.bytes;
-    if (format === 'webp') {
+    if (REENCODE.has(format)) {
       const final = await enc(img, found.quality, true);
       if (final.byteLength <= maxBytes) buffer = final;
     }
   }
 
   // "Never bigger": return the stripped original only if it already matches the target size and format.
+  // Only JPEG and PNG have a stripper; a WebP/AVIF original would keep its EXIF/GPS, so it's never returned.
   let fallback = false;
   const sameGeometry = outW === inWidth && outH === inHeight;
   const sameFormat = job.inputFormat === format;
   if (buffer.byteLength >= job.file.size && s.mode !== 'target') {
-    if (sameGeometry && sameFormat) {
+    if (sameGeometry && sameFormat && (format === 'jpeg' || format === 'png')) {
       const orig = new Uint8Array(await job.file.arrayBuffer());
-      const stripped = format === 'jpeg' ? stripJpeg(orig) : format === 'png' ? stripPng(orig) : orig;
+      const stripped = format === 'jpeg' ? stripJpeg(orig) : stripPng(orig);
       if (stripped && stripped.byteLength <= buffer.byteLength) {
         buffer = stripped.slice().buffer;
         fallback = true;

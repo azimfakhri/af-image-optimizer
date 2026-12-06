@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { createOptimizer, OptimizeError, probe, type Optimizer, type Probe } from './core';
 import type { InputFormat } from './lib/detectFormat';
 import type { Picked } from './lib/folderInput';
-import { DEFAULT_PRESET_ID, getPreset, type OutputFormat, type Settings } from './lib/presets';
+import { DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
 
 export const MAX_FILES = 500;
 
@@ -117,7 +117,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const [items, dispatch] = useReducer(reducer, []);
   const [presetId, setPresetId] = useState(initialPresetId);
   const [pinned] = useState<Partial<Settings>>(() => fixed ?? {});
-  const [settings, setSettingsState] = useState<Settings>(() => ({ ...getPreset(initialPresetId).settings, ...pinned }));
+  const [settings, setSettingsState] = useState<Settings>(() => mergeSettings(getPreset(initialPresetId).settings, pinned));
   const [notice, setNotice] = useState<string | null>(null);
   const [srcset, setSrcset] = useState<SrcsetConfig | null>(null);
 
@@ -231,13 +231,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
 
   const selectPreset = useCallback((id: string) => {
     setPresetId(id);
-    setSettingsState({ ...getPreset(id).settings, ...pinned });
+    setSettingsState(mergeSettings(getPreset(id).settings, pinned));
   }, [pinned]);
 
   /** Editing any field turns the selection into Custom, keeping the edited values. */
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setPresetId('custom');
-    setSettingsState((s) => ({ ...s, ...patch }));
+    setSettingsState((s) => mergeSettings(s, patch));
   }, []);
 
   const setOverride = useCallback(

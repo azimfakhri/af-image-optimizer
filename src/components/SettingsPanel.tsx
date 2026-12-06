@@ -1,5 +1,5 @@
 import { formatAspect, parseAspect, type CropPosition } from '../lib/geometry';
-import type { FormatChoice, QualityMode, Settings } from '../lib/presets';
+import { qualityRange, type FormatChoice, type QualityMode, type Settings } from '../lib/presets';
 
 const TALLER = ['16:9', '3:2', '4:3', '1:1', '4:5', '3:4', '2:3'];
 const WIDER = ['1:1', '4:3', '3:2', '16:9', '2:1', '3:1'];
@@ -129,6 +129,7 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           <option value="auto">Auto ({s.opaqueFormat === 'jpeg' ? 'JPEG' : 'WebP'}, PNG/WebP if transparent)</option>
           <option value="jpeg">JPEG</option>
           <option value="webp">WebP</option>
+          <option value="avif">AVIF (smallest, slower)</option>
           <option value="png">PNG (lossless)</option>
         </select>
         <input
@@ -167,16 +168,17 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           </div>
         )}
         {s.mode === 'fixed' && (
-          <label className="flex items-center gap-3 text-sm">
+          <label className="flex flex-wrap items-center gap-3 text-sm">
             <input
               type="range"
-              min={40}
-              max={100}
+              min={qualityRange(s.format)[0]}
+              max={qualityRange(s.format)[1]}
               value={s.quality}
               onChange={(e) => onChange({ quality: +e.target.value })}
               className="w-48 accent-[var(--accent)]"
             />
             <span className="tabular-nums">{s.quality}</span>
+            {s.format === 'avif' && <span className="text-muted">AVIF's scale runs lower: 50–60 is typical.</span>}
           </label>
         )}
         {s.mode === 'target' && (
