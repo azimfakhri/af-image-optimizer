@@ -201,6 +201,27 @@ test('exports responsive sizes with an <img srcset> snippet', async ({ page }) =
   expect(Object.keys(files).sort()).toEqual(['landscape-1200w.webp', 'landscape-1600w.webp', 'landscape-600w.webp']);
 });
 
+test('files with the same name get distinct outputs that match the srcset snippet', async ({ page }) => {
+  await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
+  const jpeg = await readFile(fixture('landscape.jpg'));
+  await page.locator('input[type=file][multiple]').setInputFiles([
+    { name: 'landscape.jpg', mimeType: 'image/jpeg', buffer: jpeg },
+    { name: 'landscape.jfif', mimeType: 'image/jpeg', buffer: jpeg },
+  ]);
+  const names: string[] = [];
+  for (const n of ['landscape.jpg', 'landscape.jfif']) {
+    await output(page, n);
+    const r = row(page, n);
+    await r.getByText('HTML', { exact: true }).click();
+    const html = await r.getByLabel(`HTML for ${n}`).inputValue();
+    names.push(...[...html.matchAll(/[\w-]+-\d+w\.webp/g)].map((m) => m[0]));
+  }
+  expect(names).toContain('landscape-2-1600w.webp');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all (ZIP)' }).click()]);
+  const files = Object.keys(unzipSync(new Uint8Array(await readFile(await dl.path()))));
+  expect(files.sort()).toEqual([...new Set(names)].sort());
+});
+
 test('srcset keeps one format per set for a flat transparent logo', async ({ page }) => {
   await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
   await page.getByLabel('Srcset widths').fill('400, 600');

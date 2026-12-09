@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeGeometry, formatAspect, parseAspect } from '../../src/lib/geometry';
 import { settingsFromParams } from '../../src/lib/params';
-import { pastedName, outputName, uniquePath } from '../../src/lib/naming';
+import { pastedName, outputName, reserveName, uniquePath } from '../../src/lib/naming';
 import { convertQuality, getPreset, mergeSettings, qualityRange } from '../../src/lib/presets';
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../../src/lib/pixels';
 import { searchSmart, searchTarget } from '../../src/lib/search';
@@ -80,6 +80,16 @@ describe('settingsFromParams', () => {
 });
 
 describe('naming', () => {
+  it('reserves a unique output stem per folder', () => {
+    const t = new Set<string>();
+    expect(reserveName('photo.jpg', t)).toBe('photo.jpg');
+    expect(reserveName('Photo.png', t)).toBe('Photo-2.png');
+    expect(reserveName('photo.heic', t)).toBe('photo-3.heic');
+    expect(reserveName('trip/photo.jpg', t)).toBe('photo.jpg');
+    expect(reserveName('a.b.png', t)).toBe('a.b.png');
+    expect(reserveName('a.b.jpg', t)).toBe('a.b-2.jpg');
+    expect(outputName(reserveName('a.b.webp', t), 'webp', '-600w')).toBe('a.b-3-600w.webp');
+  });
   it('replaces extension and adds suffix', () => {
     expect(outputName('photo.jfif', 'webp')).toBe('photo.webp');
     expect(outputName('a.b.png', 'jpg', '-1600w')).toBe('a.b-1600w.jpg');

@@ -30,6 +30,26 @@ export function uniquePath(path: string, taken: Set<string>): string {
   }
 }
 
+/**
+ * Reserve an output base name for the file at `relativePath`: its own name, or `photo-2.jpg`, `photo-3.jpg`… when
+ * another file in the same folder has the same stem (photo.jpg and photo.png would both become photo.webp).
+ * `taken` holds `folder/stem` keys (lower-case). Returns the name to pass as the output name base.
+ */
+export function reserveName(relativePath: string, taken: Set<string>): string {
+  const slash = relativePath.lastIndexOf('/');
+  const dir = relativePath.slice(0, slash + 1).toLowerCase();
+  const file = relativePath.slice(slash + 1);
+  const stem = baseName(file);
+  const ext = file.slice(stem.length);
+  for (let n = 1; ; n++) {
+    const s = n === 1 ? stem : `${stem}-${n}`;
+    if (!taken.has(dir + s.toLowerCase())) {
+      taken.add(dir + s.toLowerCase());
+      return s + ext;
+    }
+  }
+}
+
 export function pastedName(date: Date, mime: string): string {
   const p = (n: number) => String(n).padStart(2, '0');
   const ext = mime === 'image/jpeg' ? 'jpg' : mime.split('/')[1] || 'png';

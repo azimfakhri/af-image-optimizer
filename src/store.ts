@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { createOptimizer, OptimizeError, probe, type Optimizer, type Probe } from './core';
 import type { InputFormat } from './lib/detectFormat';
 import type { Picked } from './lib/folderInput';
+import { baseName, reserveName } from './lib/naming';
 import { DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
 
 export const MAX_FILES = 500;
@@ -59,6 +60,8 @@ export interface Item {
   id: string;
   file: File;
   relativePath: string;
+  /** Output name base, unique per folder among the items (see `reserveName`). */
+  outName: string;
   status: Status;
   probe?: Probe;
   inputFormat?: InputFormat;
@@ -105,7 +108,7 @@ function reducer(state: Item[], a: Action): Item[] {
 
 const IMAGE_NAME = /\.(jpe?g|jfif|jpe|pjpe?g|pjp|png|webp|avif|heic|heif)$/i;
 
-type Runnable = Pick<Item, 'id' | 'file' | 'relativePath' | 'probe' | 'override'>;
+type Runnable = Pick<Item, 'id' | 'file' | 'relativePath' | 'outName' | 'probe' | 'override'>;
 
 let seq = 0;
 
@@ -141,7 +144,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     dispatch({ type: 'patch', id: it.id, patch: { status: 'processing', error: undefined } });
     try {
       optimizer.current ??= createOptimizer();
-      const call = { signal: ctl.signal, probe: it.probe };
+      const call = { signal: ctl.signal, probe: it.probe, name: it.outName };
       const cfg = srcsetRef.current;
       const set = cfg ? await optimizer.current.srcset(it.file, s, { ...call, widths: cfg.widths, fallback: cfg.fallback ? 'jpeg' : undefined }) : null;
       const r = set ? set.sets[0].variants[set.sets[0].variants.length - 1] : await optimizer.current.optimize(it.file, s, call);
@@ -186,13 +189,16 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
       }
       let skipped = 0;
       const fresh: Item[] = [];
+      // Reserve output names now, so ZIP/folder export never has to rename a file behind the srcset snippet's back.
+      const folder = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
+      const taken = new Set(itemsRef.current.map((i) => (folder(i.relativePath) + baseName(i.outName)).toLowerCase()));
       for (const p of picked) {
         // Quietly skip non-images found while walking folders (.DS_Store, .txt…).
         if (p.relativePath.includes('/') && !IMAGE_NAME.test(p.file.name) && !p.file.type.startsWith('image/')) {
           skipped++;
           continue;
         }
-        fresh.push({ id: `f${++seq}`, file: p.file, relativePath: p.relativePath, status: 'detecting' });
+        fresh.push({ id: `f${++seq}`, file: p.file, relativePath: p.relativePath, outName: reserveName(p.relativePath, taken), status: 'detecting' });
       }
       if (skipped) setNotice(`${skipped} non-image file${skipped > 1 ? 's' : ''} skipped.`);
       dispatch({ type: 'add', items: fresh });
