@@ -191,6 +191,27 @@ test('exports responsive sizes with an <img srcset> snippet', async ({ page }) =
   expect(Object.keys(files).sort()).toEqual(['landscape-1200w.webp', 'landscape-1600w.webp', 'landscape-600w.webp']);
 });
 
+test('srcset keeps one format per set for a flat transparent logo', async ({ page }) => {
+  await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
+  await page.getByLabel('Srcset widths').fill('400, 600');
+  await page.getByLabel('Srcset widths').press('Enter');
+  await page.getByRole('checkbox', { name: /JPEG fallback/ }).check();
+  await addFiles(page, ['logo-transparent.png']);
+  const o = await output(page, 'logo-transparent.png');
+  expect(isPng(o)).toBe(true);
+  const r = row(page, 'logo-transparent.png');
+  await r.getByText('HTML', { exact: true }).click();
+  const html = await r.getByLabel('HTML for logo-transparent.png').inputValue();
+  // The JPEG fallback would be PNG again, so there's no <picture>; every listed file is a PNG.
+  expect(html).not.toContain('<picture>');
+  const names = [...html.matchAll(/logo-transparent-\d+w\.\w+/g)].map((m) => m[0]);
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.every((n) => n.endsWith('.png'))).toBe(true);
+  const [dl] = await Promise.all([page.waitForEvent('download'), r.getByRole('button', { name: /^Download / }).click()]);
+  const files = Object.keys(unzipSync(new Uint8Array(await readFile(await dl.path()))));
+  expect(files.sort()).toEqual([...new Set(names)].sort());
+});
+
 test('srcset with JPEG fallback builds a <picture> and keeps the crop', async ({ page }) => {
   await selectPreset(page, 'WhatsApp / Facebook');
   await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();

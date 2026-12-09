@@ -159,7 +159,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         quality: r.quality,
         ssim: r.ssim,
         fallback: r.fallback,
-        notes: r.notes,
+        notes: set ? [...r.notes, ...set.notes] : r.notes,
         ms: r.ms,
         ...(set && {
           sets: set.sets.map((x) => ({

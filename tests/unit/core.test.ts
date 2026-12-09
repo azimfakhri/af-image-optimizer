@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { resolveSettings } from '../../src/core';
+import { createOptimizer, resolveSettings } from '../../src/core';
 import { readDimensions, readOrientation } from '../../src/lib/dimensions';
 import { Pool } from '../../src/lib/pipeline';
-import type { JobRequest } from '../../src/workers/protocol';
+import type { JobRequest, JobResponse } from '../../src/workers/protocol';
 
 describe('readDimensions', () => {
   it('reads JPEG SOF after APP segments', () => {
@@ -134,5 +134,84 @@ describe('Pool', () => {
     pool.cancel('a');
     expect(await a).toMatchObject({ ok: false, error: 'cancelled' });
     expect(FakeWorker.all[0].terminated).toBe(true);
+  });
+});
+
+/**
+ * Fake encoder for srcset(): an 800×800 source. Auto picks PNG at full size and WebP when downscaled, like a flat
+ * graphic whose resize adds blended colours. `size(format, width)` sets the output bytes; `fail(format, width)` errors.
+ */
+function fakeEncoder(size: (f: string, w: number) => number, fail: (f: string, w: number) => boolean = () => false) {
+  const jobs: JobRequest[] = [];
+  const factory = () => {
+    const w = {
+      onmessage: null as ((e: MessageEvent) => void) | null,
+      onerror: null,
+      terminate() {},
+      postMessage(job: JobRequest) {
+        jobs.push(job);
+        const s = job.settings;
+        const width = Math.min(800, s.maxWidth ?? 800);
+        const format = s.format === 'auto' ? (width === 800 ? 'png' : 'webp') : s.format === 'jpeg' ? 'png' : s.format;
+        const data: JobResponse = fail(format, width)
+          ? { id: job.id, ok: false, error: 'too big' }
+          : {
+              id: job.id, ok: true, kind: 'encode', buffer: new ArrayBuffer(size(format, width)), format,
+              inWidth: 800, inHeight: 800, width, height: width, fallback: false, notes: [], ms: 1,
+            };
+        queueMicrotask(() => w.onmessage?.({ data } as MessageEvent));
+      },
+    };
+    return w as unknown as Worker;
+  };
+  const optimizer = createOptimizer({ concurrency: 4, workerFactory: factory });
+  const probe = { format: 'png' as const, width: 800, height: 800 };
+  return { jobs, optimizer, probe };
+}
+
+describe('srcset', () => {
+  it('pins every width to the full-size format and keeps sizes descending', async () => {
+    const { jobs, optimizer, probe } = fakeEncoder((_, w) => w * 10);
+    const r = await optimizer.srcset(new Blob(), { format: 'auto', maxWidth: 800 }, { probe, name: 'logo.png', widths: [400, 600] });
+    expect(r.sets).toHaveLength(1);
+    expect(r.sets[0].format).toBe('png');
+    expect(r.sets[0].variants.map((v) => [v.format, v.file.name])).toEqual([
+      ['png', 'logo-400w.png'],
+      ['png', 'logo-600w.png'],
+      ['png', 'logo-800w.png'],
+    ]);
+    expect(jobs.slice(1).every((j) => j.settings.format === 'png')).toBe(true);
+  });
+  it('drops widths that are not smaller in bytes than a wider one', async () => {
+    const { optimizer, probe } = fakeEncoder((_, w) => (w === 800 ? 100 : w));
+    const r = await optimizer.srcset(new Blob(), { format: 'auto', maxWidth: 800 }, { probe, name: 'logo.png', widths: [400, 600] });
+    expect(r.sets[0].variants.map((v) => v.width)).toEqual([800]);
+    expect(r.notes.join(' ')).toMatch(/400w, 600w skipped/);
+    expect(r.html()).not.toContain('srcset=');
+  });
+  it('skips a fallback in the same format, and keeps a different one', async () => {
+    // Asked for as JPEG, the fake returns PNG (transparent flat graphic): same as a PNG output → no fallback.
+    const a = fakeEncoder((_, w) => w);
+    const same = await a.optimizer.srcset(new Blob(), { format: 'png', maxWidth: 800 }, { probe: a.probe, widths: [400], fallback: 'jpeg' });
+    expect(same.sets.map((s) => s.format)).toEqual(['png']);
+    const b = fakeEncoder((_, w) => w);
+    const diff = await b.optimizer.srcset(new Blob(), { format: 'webp', maxWidth: 800 }, { probe: b.probe, widths: [400], fallback: 'jpeg' });
+    expect(diff.sets.map((s) => [s.format, s.variants.map((v) => v.format)])).toEqual([
+      ['webp', ['webp', 'webp']],
+      ['png', ['png', 'png']],
+    ]);
+    expect(diff.html()).toContain('<source type="image/webp"');
+  });
+  it('a failed width or fallback is skipped with a note instead of failing the call', async () => {
+    const { optimizer, probe } = fakeEncoder((_, w) => w, (f, w) => (f === 'webp' && w === 400) || f === 'png');
+    const r = await optimizer.srcset(new Blob(), { format: 'webp', maxWidth: 800 }, { probe, widths: [400, 600], fallback: 'jpeg' });
+    expect(r.sets.map((s) => [s.format, s.variants.map((v) => v.width)])).toEqual([['webp', [600, 800]]]);
+    expect(r.notes).toEqual(['WEBP 400w skipped: too big', 'Fallback skipped: too big']);
+  });
+  it('a cancel still rejects', async () => {
+    const { optimizer, probe } = fakeEncoder((_, w) => w);
+    const ctl = new AbortController();
+    ctl.abort();
+    await expect(optimizer.srcset(new Blob(), {}, { probe, signal: ctl.signal })).rejects.toMatchObject({ code: 'cancelled' });
   });
 });

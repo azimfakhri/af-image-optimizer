@@ -118,19 +118,24 @@ export interface CallOptions {
 export interface SrcsetCallOptions extends CallOptions {
   /** Widths below the full-size output to also export. Default 600, 1200, 1800, 2400. */
   widths?: readonly number[];
-  /** Also export every width as JPEG (PNG for flat transparent images) for a `<picture>` fallback. Skipped when the output already is JPEG. */
+  /** Also export every width as JPEG (PNG for flat transparent images) for a `<picture>` fallback. Skipped when it would be the output's format anyway. */
   fallback?: 'jpeg';
 }
 
 export interface SrcsetSet {
   format: OutputFormat;
-  /** Ascending by width; the last is the full-size output. Files are named `photo-600w.webp`, … */
+  /**
+   * Ascending by width; the last is the full-size output. All in `format`. Widths not smaller in bytes than a
+   * wider one are left out. Files are named `photo-600w.webp`, …
+   */
   variants: OptimizeResult[];
 }
 
 export interface SrcsetResult {
   /** The chosen format first, then the fallback (if any). */
   sets: SrcsetSet[];
+  /** Widths or sets that were left out, and why. A failed width or fallback doesn't fail the whole call. */
+  notes: string[];
   /** `<img srcset>`, or `<picture>` when there's a fallback. */
   html(options?: SnippetOptions): string;
 }
@@ -211,31 +216,65 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
       const base = resolveSettings(options);
       const name = rest.name ?? (file instanceof File ? file.name : 'image');
       const c: CallOptions = { ...rest, probe: info, name };
-      // Name by the actual width: target mode may downscale further. Drop duplicates that creates.
+      // Name by the actual width: target mode may downscale further (encodeSet drops the duplicates).
       const named = (rs: OptimizeResult[]): OptimizeResult[] =>
-        rs
-          .filter((r, i) => rs.findIndex((x) => x.width === r.width) === i)
-          .map((r) => ({
-            ...r,
-            file: new File([r.file], outputName(name, EXT[r.format], `${base.suffix}-${r.width}w`), { type: MIME[r.format] }),
-          }));
+        rs.map((r) => ({
+          ...r,
+          file: new File([r.file], outputName(name, EXT[r.format], `${base.suffix}-${r.width}w`), { type: MIME[r.format] }),
+        }));
+
+      const notes: string[] = [];
+      const label = (f: OutputFormat) => f.toUpperCase();
+      /** A cancel aborts the whole srcset; any other failure only drops that width or set (with a note). */
+      const tolerate = <T,>(e: unknown, what: string, value: T): T => {
+        if (e instanceof OptimizeError && e.code === 'cancelled') throw e;
+        notes.push(`${what} skipped: ${e instanceof Error ? e.message : String(e)}`);
+        return value;
+      };
+
+      /**
+       * The smaller widths of a set whose full-size encode is `top`. Every width is pinned to `top`'s format:
+       * chosen per width, a downscaled flat graphic gains blended edge colours and would switch from palette PNG
+       * to WebP mid-set. Widths that aren't smaller in bytes than a larger one are dropped (no use to a browser).
+       */
+      const encodeSet = async (s: Settings, top: OptimizeResult): Promise<SrcsetSet> => {
+        const pinned: Settings = { ...s, format: top.format };
+        const ws = variantWidths(top.width, widths).slice(0, -1);
+        const smaller = await Promise.all(
+          ws.map((w) => api.optimize(file, variantSettings(pinned, top, w), c).catch((e) => tolerate(e, `${label(top.format)} ${w}w`, null))),
+        );
+        const all = [...smaller.filter((r): r is OptimizeResult => r !== null), top].sort((a, b) => a.width - b.width || (a === top ? 1 : -1));
+        const unique = all.filter((r, i) => all.findLastIndex((x) => x.width === r.width) === i);
+        const kept: OptimizeResult[] = [];
+        const pruned: number[] = [];
+        for (let i = unique.length - 1; i >= 0; i--) {
+          const r = unique[i];
+          if (kept.length && r.file.size >= kept[0].file.size) pruned.push(r.width);
+          else kept.unshift(r);
+        }
+        if (pruned.length)
+          notes.push(`${label(top.format)} ${pruned.reverse().map((w) => `${w}w`).join(', ')} skipped: not smaller than a wider variant.`);
+        return { format: top.format, variants: named(kept) };
+      };
 
       const full = await api.optimize(file, base, c);
-      const sizes = variantWidths(full.width, widths).slice(0, -1);
-      const enc = (s: Settings, w: number) => api.optimize(file, variantSettings(s, full, w), c);
-      const wantFallback = fallback === 'jpeg' && full.format !== 'jpeg';
-      const [smaller, backup] = await Promise.all([
-        Promise.all(sizes.map((w) => enc(base, w))),
-        wantFallback ? Promise.all([...sizes, full.width].map((w) => enc(mergeSettings(base, { format: 'jpeg' }), w))) : null,
+      const fbSettings = mergeSettings(base, { format: 'jpeg' });
+      const [primary, backup] = await Promise.all([
+        encodeSet(base, full),
+        fallback === 'jpeg' && full.format !== 'jpeg'
+          ? api.optimize(file, variantSettings(fbSettings, full, full.width), c).then(
+              // A transparent photo asked for as JPEG comes back as WebP (or PNG): only a different format is a fallback.
+              (top) => (top.format === full.format ? null : encodeSet(fbSettings, top)),
+              (e) => tolerate(e, 'Fallback', null),
+            )
+          : null,
       ]);
-      const sets: SrcsetSet[] = [{ format: full.format, variants: named([...smaller, full].sort((a, b) => a.width - b.width)) }];
-      // A transparent photo asked for as JPEG comes back as WebP, which is no fallback.
-      if (backup && backup[0].format !== full.format) sets.push({ format: backup[0].format, variants: named(backup) });
+      const sets: SrcsetSet[] = backup ? [primary, backup] : [primary];
       const sources: SrcsetSource[] = sets.map((s) => ({
         mime: MIME[s.format],
         candidates: s.variants.map((v) => ({ name: v.file.name, width: v.width, height: v.height })),
       }));
-      return { sets, html: (o) => srcsetHtml(sources, o) };
+      return { sets, notes, html: (o) => srcsetHtml(sources, o) };
     },
     async reference(file, options, call = {}) {
       const { res } = await submit('reference', file, options, call);
