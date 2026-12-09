@@ -171,6 +171,7 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           <label className="flex flex-wrap items-center gap-3 text-sm">
             <input
               type="range"
+              aria-label="Quality"
               min={qualityRange(s.format)[0]}
               max={qualityRange(s.format)[1]}
               value={s.quality}

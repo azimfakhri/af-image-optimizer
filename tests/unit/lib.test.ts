@@ -6,7 +6,7 @@ import { convertQuality, getPreset, mergeSettings, qualityRange } from '../../sr
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../../src/lib/pixels';
 import { searchSmart, searchTarget } from '../../src/lib/search';
 import { ssim, toLuma } from '../../src/lib/ssim';
-import { exifOrientation, stripJpeg, stripPng } from '../../src/lib/strip';
+import { exifOrientation, stripJpeg, stripPng, stripWebp } from '../../src/lib/strip';
 
 describe('geometry', () => {
   it('fits inside without upscaling', () => {
@@ -175,6 +175,40 @@ describe('strip', () => {
     const png = new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', [1]), ...chunk('tEXt', [65]), ...chunk('IEND', [])]);
     const out = stripPng(png)!;
     expect(out.length).toBe(png.length - 13);
+  });
+  const webp = (orientation: number, exifPrefix = false) => {
+    const chunk = (type: string, data: number[]) => {
+      const n = data.length;
+      return [...[...type].map((c) => c.charCodeAt(0)), n & 255, n >> 8, 0, 0, ...data, ...(n & 1 ? [0] : [])];
+    };
+    const tiff = exif(orientation).slice(10); // the TIFF block after "Exif\0\0"
+    const body = [
+      ...chunk('VP8X', [0x2c, 0, 0, 0, 9, 0, 0, 9, 0, 0]), // ICC + EXIF + XMP flags
+      ...chunk('ICCP', [1, 2]),
+      ...chunk('VP8L', [5, 5, 5]), // odd length: padded
+      ...chunk('EXIF', exifPrefix ? [...'Exif'].map((c) => c.charCodeAt(0)).concat([0, 0], tiff) : tiff),
+      ...chunk('XMP ', [60, 120]),
+    ];
+    const n = body.length + 4;
+    return new Uint8Array([82, 73, 70, 70, n & 255, n >> 8, 0, 0, 87, 69, 66, 80, ...body]);
+  };
+  it('drops WebP EXIF/XMP chunks and their VP8X flags, keeping ICC', () => {
+    for (const prefixed of [false, true]) {
+      const out = stripWebp(webp(1, prefixed))!;
+      const text = String.fromCharCode(...out);
+      expect(text).not.toContain('EXIF');
+      expect(text).not.toContain('XMP ');
+      expect(text).toContain('ICCP');
+      expect(text).toContain('VP8L');
+      expect(out[20]).toBe(0x20); // only the ICC flag is left
+      expect(new DataView(out.buffer).getUint32(4, true)).toBe(out.length - 8);
+      expect(out.length % 2).toBe(0);
+    }
+  });
+  it('refuses rotated WebPs and non-WebP input', () => {
+    expect(stripWebp(webp(6))).toBeNull();
+    expect(stripWebp(webp(6, true))).toBeNull();
+    expect(stripWebp(new Uint8Array(30))).toBeNull();
   });
 });
 

@@ -90,6 +90,16 @@ test('never returns a bigger file', async ({ page }) => {
   expect(o.size).toBeLessThanOrEqual(sizeOf('already-small.webp'));
 });
 
+test('keeps an already-optimal WebP original, metadata stripped', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
+  await page.getByLabel('Quality', { exact: true }).fill('100');
+  await addFiles(page, ['already-small.webp']);
+  const o = await output(page, 'already-small.webp');
+  expect(isWebp(o)).toBe(true);
+  expect(o.size).toBeLessThanOrEqual(sizeOf('already-small.webp'));
+  await expect(row(page, 'already-small.webp')).toContainText('Already optimal; original kept');
+});
+
 test('Form upload preset stays under 100 KB', async ({ page }) => {
   await selectPreset(page, 'Form upload');
   await addFiles(page, ['landscape.jpg', 'rotated-exif.jpg']);
