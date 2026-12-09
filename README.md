@@ -48,7 +48,7 @@ All the work happens on the **user's device**, inside their browser:
 2. **Resize** to the preset size with Lanczos3 (WebAssembly). Images are never upscaled; fixed-ratio presets are centre-cropped.
 3. **Encode** with MozJPEG, libwebp (method 6), libavif (AVIF, opt-in) or oxipng, all compiled to WebAssembly and running in a pool of Web Workers so the page stays responsive.
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
-5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match).
+5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match; JPEG, PNG and WebP, not AVIF).
 
 The server's only job is to serve static files once: about 1.5 MB of JS and WASM, cached afterwards. Hosting costs stay the same no matter how many images people process, and the page keeps working if the connection drops after it has loaded.
 

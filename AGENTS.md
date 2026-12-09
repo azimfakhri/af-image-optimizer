@@ -43,7 +43,7 @@ src/
     params.ts                kebab-case settings for web component attributes and iframe URL params
     pixels.ts                transparency scan, colour count, chooseFormat
     ssim.ts, search.ts       SSIM on luma; binary searches for smart quality and target size
-    strip.ts                 lossless JPEG/PNG metadata strip (used by the fallback)
+    strip.ts                 lossless JPEG/PNG/WebP metadata strip (used by the fallback)
     pipeline.ts              worker pool: concurrency + megapixel budget, cancellation, CDN-safe worker start
     dimensions.ts            header dimensions (JPEG/PNG/WebP, HEIC/AVIF ispe) for the memory budget
     folderOutput.ts          Save to folder (showDirectoryPicker, Chromium)
@@ -62,7 +62,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Never upscale.** For fixed-ratio presets with a small source, crop at the largest size the source allows and add a note.
 - **Canvas limit:** keep every canvas at or under 16,777,216 px (the iOS Safari cap); larger crops are shrunk by the browser first, then Lanczos3.
 - **Transparency** comes from scanning pixels, not from the file having an alpha channel. With alpha: ≤256 colours → oxipng PNG (lossless palette), otherwise WebP with alpha.
-- **Never bigger:** return the original (metadata stripped) only when its dimensions and format already match the output. Never strip a JPEG whose EXIF orientation is not 1. In target mode, the size cap is `min(target, original size)`.
+- **Never bigger:** return the original (metadata stripped, `lib/strip.ts`: JPEG, PNG, WebP) only when its dimensions and format already match the output. Never strip a JPEG or WebP whose EXIF orientation is not 1. AVIF has no stripper, so an AVIF original is never returned (it would keep its EXIF/GPS). In target mode, the size cap is `min(target, original size)`.
 - **WebP:** searches use method 4; the final encode uses method 6.
 - **AVIF:** opt-in format only (not used by Auto). Searches use speed 8, the final encode speed 6; quality ranges per format in `QUALITY_RANGE` (`lib/search.ts`). Import the single-threaded codec directly (`src/workers/avif.ts`), not `@jsquash/avif/encode`, which would bundle the unused multithreaded WASM. Keep it behind a dynamic `import()`: the npm build inlines its ~3.5 MB WASM.
 - **Single-threaded WASM only** (no COOP/COEP headers needed). Parallelism comes from the worker pool.
