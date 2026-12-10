@@ -110,6 +110,11 @@ export function mergeSettings(s: Settings, patch: Partial<Settings>): Settings {
   return out;
 }
 
+/** Settings after switching to a preset. Responsive export isn't part of a preset, and embedder-pinned settings always win. */
+export function applyPreset(preset: Settings, current: Settings, pinned: Partial<Settings> = {}): Settings {
+  return mergeSettings(preset, { srcset: current.srcset, srcsetFallback: current.srcsetFallback, ...pinned });
+}
+
 export function getPreset(id: string): Preset {
   return PRESETS.find((x) => x.id === id) ?? PRESETS.find((x) => x.id === DEFAULT_PRESET_ID)!;
 }

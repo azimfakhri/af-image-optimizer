@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatAspect, parseAspect, type CropPosition } from '../lib/geometry';
 import { qualityRange, type FormatChoice, type QualityMode, type Settings } from '../lib/presets';
+import { BAD_SUFFIX_CHARS, MAX_DIMENSION, MAX_SUFFIX_LENGTH, MAX_TARGET_KB } from '../lib/settingsSchema';
 import { MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, parseWidths, SRCSET_WIDTHS } from '../lib/srcset';
 
 const TALLER = ['16:9', '3:2', '4:3', '1:1', '4:5', '3:4', '2:3'];
@@ -51,9 +52,9 @@ const SSIM_LEVELS = [
   { v: 0.99, label: 'Max fidelity' },
 ];
 
-function num(v: string): number | undefined {
+function num(v: string, max: number): number | undefined {
   const n = parseInt(v, 10);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, max) : undefined;
 }
 
 /** Responsive export: extra widths, JPEG fallback and the `sizes` used in the HTML snippet. */
@@ -119,7 +120,7 @@ export function SettingsPanel({ s, onChange, sizes, onSizes }: Props) {
             inputMode="numeric"
             placeholder="Width"
             value={s.maxWidth ?? ''}
-            onChange={(e) => onChange({ maxWidth: num(e.target.value) })}
+            onChange={(e) => onChange({ maxWidth: num(e.target.value, MAX_DIMENSION) })}
           />
           <span className="text-muted">×</span>
           <input
@@ -128,7 +129,7 @@ export function SettingsPanel({ s, onChange, sizes, onSizes }: Props) {
             inputMode="numeric"
             placeholder="Height"
             value={s.maxHeight ?? ''}
-            onChange={(e) => onChange({ maxHeight: num(e.target.value) })}
+            onChange={(e) => onChange({ maxHeight: num(e.target.value, MAX_DIMENSION) })}
           />
         </div>
         <label className="flex items-center gap-2 text-sm">
@@ -190,7 +191,8 @@ export function SettingsPanel({ s, onChange, sizes, onSizes }: Props) {
           className="input w-full"
           placeholder="Name suffix, e.g. -1600w"
           value={s.suffix}
-          onChange={(e) => onChange({ suffix: e.target.value.replace(/[\\/:*?"<>|]/g, '') })}
+          maxLength={MAX_SUFFIX_LENGTH}
+          onChange={(e) => onChange({ suffix: e.target.value.replace(BAD_SUFFIX_CHARS, '') })}
         />
       </fieldset>
 
@@ -243,7 +245,7 @@ export function SettingsPanel({ s, onChange, sizes, onSizes }: Props) {
               className="input w-24"
               inputMode="numeric"
               value={s.targetKB}
-              onChange={(e) => onChange({ targetKB: num(e.target.value) ?? 1 })}
+              onChange={(e) => onChange({ targetKB: num(e.target.value, MAX_TARGET_KB) ?? 1 })}
             />
             KB
           </label>

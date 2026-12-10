@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CompareModal } from './components/CompareModal';
 import { DropZone } from './components/DropZone';
 import { FileRow } from './components/FileRow';
 import { PresetBar } from './components/PresetBar';
+import { SavedPresetControls } from './components/SavedPresetControls';
 import { SettingsPanel } from './components/SettingsPanel';
 import { InstallApp } from './components/InstallApp';
 import { OfflineStatus } from './components/OfflineStatus';
@@ -13,6 +14,7 @@ import { formatAspect } from './lib/geometry';
 import type { Settings } from './lib/presets';
 import { buildZip, download } from './lib/zip';
 import { resultFiles, useOptimizer, type Item } from './store';
+import { useSavedPresets } from './useSavedPresets';
 
 export interface AppProps {
   initialPreset?: string;
@@ -56,6 +58,19 @@ function privacyNote(handsOff: boolean, target = 'this site'): string {
 
 export default function App({ initialPreset, settings, initialSizes, embedded, onUse, useTarget }: AppProps) {
   const o = useOptimizer(initialPreset, settings);
+  const saved = useSavedPresets(!embedded);
+  const savedPresets = useMemo(() => saved.presets.map((p) => ({ ...p, hint: summarize(p.settings) })), [saved.presets]);
+  const { presetId, setPresetId, selectPreset } = o;
+  // An import or another tab can change or delete the selected preset: its chip must keep matching what's in use.
+  const selected = useRef({ id: presetId, json: '' });
+  useEffect(() => {
+    const active = presetId.startsWith('saved:') ? saved.presets.find((p) => p.id === presetId) : undefined;
+    const json = active ? JSON.stringify(active.settings) : '';
+    const changed = selected.current.id === presetId && selected.current.json !== json;
+    selected.current = { id: presetId, json };
+    if (presetId.startsWith('saved:') && !active) setPresetId('custom');
+    else if (active && changed) selectPreset(active.id, active.settings);
+  }, [presetId, saved.presets, setPresetId, selectPreset]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
   /** `sizes` for the srcset HTML snippet; UI-only, so editing it doesn't re-encode. */
@@ -98,7 +113,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:py-8">
       <section aria-label="Settings" className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <PresetBar value={o.presetId} onChange={o.selectPreset} />
+          <PresetBar value={o.presetId} saved={savedPresets} onChange={(id) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings)} />
           {!embedded && (
             <div className="relative flex flex-wrap items-center gap-3">
               <OfflineStatus />
@@ -107,6 +122,15 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
             </div>
           )}
         </div>
+        {!embedded && (
+          <SavedPresetControls
+            saved={saved}
+            settings={o.settings}
+            active={savedPresets.find((p) => p.id === o.presetId)}
+            onSaved={(preset) => o.setPresetId(preset.id)}
+            onDeleted={() => o.setPresetId('custom')}
+          />
+        )}
         <details className="group" open={wideScreen}>
           <summary className="cursor-pointer list-none text-sm text-muted select-none [&::-webkit-details-marker]:hidden">
             <span className="inline-block transition-transform group-open:rotate-90">▸</span> Settings:{' '}
