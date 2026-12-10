@@ -59,8 +59,8 @@ function entries(text: string): unknown[] {
     throw new TypeError("This file isn't valid JSON.");
   }
   const file = data as { app?: unknown; version?: unknown; presets?: unknown } | null;
-  if (file?.app !== APP || !Array.isArray(file.presets)) throw new TypeError("This isn't an Image Optimizer presets file.");
-  if (file.version !== VERSION) throw new TypeError('This presets file is from a different version of Image Optimizer.');
+  if (file?.app !== APP || !Array.isArray(file.presets)) throw new TypeError("This isn't an AF Image Optimizer presets file.");
+  if (file.version !== VERSION) throw new TypeError('This presets file is from a different version of AF Image Optimizer.');
   return file.presets;
 }
 
