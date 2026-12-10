@@ -1,9 +1,9 @@
-import { PRESETS } from '../lib/presets';
+import { PRESETS, type Preset } from '../lib/presets';
 
-export function PresetBar({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+export function PresetBar({ value, onChange, saved = [] }: { value: string; onChange: (id: string) => void; saved?: Preset[] }) {
   return (
     <div role="radiogroup" aria-label="Preset" className="flex flex-wrap gap-2">
-      {PRESETS.map((p) => (
+      {[...PRESETS, ...saved].map((p) => (
         <button
           key={p.id}
           type="button"

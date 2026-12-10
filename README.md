@@ -83,9 +83,19 @@ The embed, web component and npm package don't use any of this.
 - Format detection from file bytes, so `.jfif` and renamed files are handled. Animated images (GIF, WebP, PNG, AVIF) are rejected with a message.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox load a libheif WebAssembly decoder (about 700 KB gzipped) only when you add a HEIC file.
 - Transparency detection by scanning pixels: few colours → lossless palette PNG, otherwise WebP with alpha.
+- **Saved presets:** save your settings as a named preset, and move them to another browser with JSON export and import. They stay in your browser's storage on [the site](https://af-image-optimizer.vercel.app). Site only: not in the web component, iframe embed or npm package ([why](#saved-presets-are-site-only)).
 - **Responsive sizes:** also export 600/1200/1800/2400 px variants (below the preset size, same crop) plus a ready `<img srcset>`, or a `<picture>` with a JPEG fallback, to copy.
 
 ---
+
+### Saved presets are site only
+Saved presets exist on the public site and your own deployment of it, and not in any integration:
+
+- **Web component:** its `localStorage` belongs to the host page, so it would be writing to someone else's site.
+- **Iframe embed:** browsers may partition or block its storage, so presets could vanish.
+- **npm library:** there's no UI, and `preset` accepts the built-in ids only.
+
+In an integration, set the same options yourself: pass them to `optimize()`, or use attributes or URL parameters. These stay fixed when the user switches preset.
 
 ## 1. npm library (headless)
 
@@ -316,7 +326,6 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - Faster responsive export: decode and crop each image once for all widths ([#10](https://github.com/azimfakhri/af-image-optimizer/issues/10))
 - Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/af-image-optimizer/issues/23))
 - Blurred placeholders (LQIP) in the generated `<img srcset>` / `<picture>` HTML ([#24](https://github.com/azimfakhri/af-image-optimizer/issues/24))
-- Saved custom presets, with JSON export/import ([#25](https://github.com/azimfakhri/af-image-optimizer/issues/25))
 
 **Ideas**
 - Correct colour for wide-gamut photos (Display P3, Adobe RGB → sRGB) ([#26](https://github.com/azimfakhri/af-image-optimizer/issues/26))

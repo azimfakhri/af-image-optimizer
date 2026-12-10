@@ -3,7 +3,7 @@ import { createOptimizer, OptimizeError, probe, type Optimizer, type Probe } fro
 import type { InputFormat } from './lib/detectFormat';
 import { isAcceptedImage, type Picked } from './lib/folderInput';
 import { baseName, reserveName } from './lib/naming';
-import { DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
+import { applyPreset, DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
 
 export const MAX_FILES = 500;
 
@@ -237,10 +237,10 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     [],
   );
 
-  const selectPreset = useCallback((id: string) => {
+  /** Built-in presets by id; the site passes saved presets, which `getPreset` doesn't know. */
+  const selectPreset = useCallback((id: string, saved?: Settings) => {
     setPresetId(id);
-    // Responsive export isn't part of a preset, so it survives preset switches.
-    setSettingsState((s) => mergeSettings(getPreset(id).settings, { srcset: s.srcset, srcsetFallback: s.srcsetFallback, ...pinned }));
+    setSettingsState((s) => applyPreset(saved ?? getPreset(id).settings, s, pinned));
   }, [pinned]);
 
   /** Editing any field turns the selection into Custom, keeping the edited values. */
@@ -304,7 +304,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   }, []);
 
   return {
-    items, presetId, settings, notice, setNotice,
+    items, presetId, setPresetId, settings, notice, setNotice,
     addFiles, selectPreset, updateSettings, setOverride, retry, cancelAll, remove, clear, reference,
   };
 }
