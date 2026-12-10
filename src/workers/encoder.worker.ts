@@ -74,6 +74,12 @@ function canvas2d(w: number, h: number) {
   return { c, ctx };
 }
 
+/** Free a large pixel buffer now instead of at the next garbage collection, which can lag by gigabytes in a batch. */
+function free(img: ImageData) {
+  // Not in older browsers, where it waits for garbage collection as before.
+  (img.data.buffer as ArrayBuffer & { transfer?: (size: number) => ArrayBuffer }).transfer?.(0);
+}
+
 /** Browser-decode + scale so the long side ≤ SSIM_MAX_SIDE, then to luma. */
 async function lumaOf(src: Blob | ImageData, w: number, h: number): Promise<Luma> {
   const s = Math.min(1, SSIM_MAX_SIDE / Math.max(w, h));
@@ -163,9 +169,11 @@ async function render(bitmap: ImageBitmap, plans: Plan[]): Promise<Resized[]> {
       if (drawn?.key !== key) {
         drawn = undefined;
         const [sx, sy, sw, sh, drawW, drawH] = p.crop;
-        const { ctx } = canvas2d(drawW, drawH);
+        const { c, ctx } = canvas2d(drawW, drawH);
         ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, drawW, drawH);
         drawn = { key, pixels: ctx.getImageData(0, 0, drawW, drawH) };
+        // Frees the canvas's own copy right away.
+        c.width = c.height = 0;
         if (plans.slice(i + 1).every((x) => x.crop.join() === key)) bitmap.close();
       }
       out.push({ img: await lanczos(drawn.pixels, p.outW, p.outH), notes: p.notes });
@@ -374,6 +382,7 @@ self.onmessage = async (e: MessageEvent<JobRequest>) => {
       return;
     }
     const out = await run(job);
+    if (job.source) free(job.source.img);
     self.postMessage(out, [out.buffer]);
     return;
   } catch (err) {
