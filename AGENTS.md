@@ -94,3 +94,14 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.
 Skipped for now: SEO landing pages. Published to npm (0.5.1). HEIC input done. AVIF output done. Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). Phase 2: crop/focal point, LQIP export, saved presets, PWA.
+
+### Ideas (not scheduled)
+- Colour management: verify Display P3 / Adobe RGB sources convert to sRGB correctly (canvas drops ICC); add an e2e fixture.
+- Optional copyright metadata: keep EXIF Artist/Copyright only, never GPS (allowlist in `lib/strip.ts` and after re-encode).
+- Encoder options: progressive JPEG, chroma subsampling (4:4:4 for text/graphics), lossless WebP; Auto detects screenshot-like images and picks lossless WebP.
+- Rename patterns (`{name}-{w}x{h}`, `{date}-{n}`) in `lib/naming.ts`.
+- Batch report: total saved, CSV/JSON export.
+- CLI / Node entry (`npx af-image-optimizer ./imgs`) on the same jSquash codecs.
+- Framework wrappers: React component/hook, Vue wrapper around the web component.
+- Basic edits in the worker: rotate, flip, watermark.
+- Lighthouse and a11y audit (keyboard flow in FileRow/CompareModal, dark-mode contrast).

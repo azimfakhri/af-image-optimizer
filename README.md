@@ -289,6 +289,27 @@ Netlify, Cloudflare Pages and GitHub Pages also work: build with `npm run build`
 1. Open DevTools → Network and process some images. The only requests are the app's own JS/WASM files; image data stays in `blob:` URLs.
 2. Or load the page, switch off your network, and keep using it.
 
+## Roadmap
+Everything below keeps the same rule: image data never leaves your device. Suggestions and votes are welcome in [issues](https://github.com/azimfakhri/af-image-optimizer/issues).
+
+**Next**
+- Installable app (PWA) that works offline ([#3](https://github.com/azimfakhri/af-image-optimizer/issues/3))
+- Faster responsive export: decode and crop each image once for all widths ([#10](https://github.com/azimfakhri/af-image-optimizer/issues/10))
+- Crop and focal point: drag a crop box or pick the part of the image to keep
+- Blurred placeholders (LQIP) in the generated `<img srcset>` / `<picture>` HTML
+- Saved custom presets, with JSON export/import
+
+**Ideas**
+- Correct colour for wide-gamut photos (Display P3, Adobe RGB → sRGB)
+- Option to keep copyright and artist metadata (never location)
+- More encoder options: progressive JPEG, full-colour chroma for text and graphics, lossless WebP for screenshots
+- Rename patterns, e.g. `{name}-{w}x{h}`
+- Batch report: total saved, CSV/JSON export
+- Command-line tool for build pipelines
+- React and Vue wrappers
+- Basic edits: rotate, flip, watermark
+- Accessibility audit
+
 ## Develop
 ```sh
 npm install
