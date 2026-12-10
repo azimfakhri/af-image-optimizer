@@ -166,6 +166,13 @@ describe('search', () => {
 });
 
 describe('strip', () => {
+  const DQT = [0xff, 0xdb, 0, 3, 7];
+  const bytes = (t: string) => [...t].map((c) => c.charCodeAt(0));
+  const seg = (marker: number, text: string) => {
+    const len = text.length + 2;
+    return [0xff, marker, len >> 8, len & 255, ...bytes(text)];
+  };
+  const SCAN = [0xff, 0xda, 0, 2, 9, 9];
   const exif = (orientation: number) => {
     // APP1 Exif, little-endian TIFF, one IFD entry (0x0112).
     const tiff = [0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0];
@@ -174,13 +181,39 @@ describe('strip', () => {
     return [0xff, 0xe1, len >> 8, len & 255, ...body];
   };
   const jpeg = (app1: number[]) =>
-    new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, ...app1, 0xff, 0xfe, 0, 3, 65, 0xff, 0xda, 0, 2, 9, 9, 0xff, 0xd9]);
+    new Uint8Array([0xff, 0xd8, ...DQT, ...app1, 0xff, 0xfe, 0, 3, 65, 0xff, 0xda, 0, 2, 9, 9, 0xff, 0xd9]);
   it('reads orientation', () => {
     expect(exifOrientation(new Uint8Array(exif(6)))).toBe(6);
   });
   it('strips EXIF and comments from upright JPEGs', () => {
     const out = stripJpeg(jpeg(exif(1)))!;
-    expect(Array.from(out)).toEqual([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9, 9, 0xff, 0xd9]);
+    expect(Array.from(out)).toEqual([0xff, 0xd8, ...DQT, ...SCAN, 0xff, 0xd9]);
+  });
+  it('drops every JPEG APPn segment outside the allowlist, keeping ICC and Adobe', () => {
+    const icc = seg(0xe2, 'ICC_PROFILE\0\x01\x01data');
+    const adobe = seg(0xee, 'Adobe\0\0');
+    const input = [0xff, 0xd8, ...seg(0xeb, 'JUMBF-C2PA'), ...seg(0xe2, 'MPF\0images'), ...seg(0xe3, 'APP3'), ...icc, ...adobe, ...DQT, ...SCAN, 0xff, 0xd9];
+    expect(Array.from(stripJpeg(new Uint8Array(input))!)).toEqual([0xff, 0xd8, ...icc, ...adobe, ...DQT, ...SCAN, 0xff, 0xd9]);
+  });
+  it('keeps JFIF without its thumbnail and drops JFXX', () => {
+    const jfif = [...bytes('JFIF\0'), 1, 1, 1, 0, 72, 0, 72, 2, 1, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff];
+    const input = [0xff, 0xd8, 0xff, 0xe0, 0, jfif.length + 2, ...jfif, ...seg(0xe0, 'JFXX\0thumb'), ...SCAN, 0xff, 0xd9];
+    const expected = [0xff, 0xd8, 0xff, 0xe0, 0, 16, ...bytes('JFIF\0'), 1, 1, 1, 0, 72, 0, 72, 0, 0, ...SCAN, 0xff, 0xd9];
+    expect(Array.from(stripJpeg(new Uint8Array(input))!)).toEqual(expected);
+  });
+  it('walks progressive scans: drops metadata between them and cuts after EOI', () => {
+    // Stuffed bytes (FF 00) and restarts (FF D0) are image data, not markers.
+    const data = [1, 0xff, 0, 2, 0xff, 0xd0, 3];
+    const dht = [0xff, 0xc4, 0, 3, 5];
+    const input = [0xff, 0xd8, ...SCAN, ...data, ...seg(0xfe, 'COMMENT'), ...seg(0xe1, 'XMP'), ...dht, ...SCAN, ...data, 0xff, 0xd9, ...bytes('MOTION-PHOTO-GPS')];
+    expect(Array.from(stripJpeg(new Uint8Array(input))!)).toEqual([0xff, 0xd8, ...SCAN, ...data, ...dht, ...SCAN, ...data, 0xff, 0xd9]);
+  });
+  it('refuses JPEGs it cannot follow to EOI', () => {
+    expect(stripJpeg(new Uint8Array([0xff, 0xd8, ...SCAN, 1, 2, 3]))).toBeNull(); // no EOI
+    expect(stripJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]))).toBeNull(); // no scan
+    expect(stripJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0, 1, ...SCAN, 0xff, 0xd9]))).toBeNull(); // bad length
+    expect(stripJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0, 200, 1]))).toBeNull(); // segment past the end
+    expect(stripJpeg(new Uint8Array([0xff, 0xd8, 1, 2, 3]))).toBeNull(); // not a marker
   });
   it('refuses rotated JPEGs', () => {
     expect(stripJpeg(jpeg(exif(6)))).toBeNull();
@@ -190,6 +223,21 @@ describe('strip', () => {
     const png = new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', [1]), ...chunk('tEXt', [65]), ...chunk('IEND', [])]);
     const out = stripPng(png)!;
     expect(out.length).toBe(png.length - 13);
+  });
+  const pngChunk = (type: string, data: number[]) => [0, 0, 0, data.length, ...bytes(type), ...data, 0, 0, 0, 0];
+  const PNG_SIG = [0x89, 80, 78, 71, 13, 10, 26, 10];
+  it('drops unknown PNG ancillary chunks and anything after IEND', () => {
+    const kept = [...pngChunk('IHDR', [1]), ...pngChunk('iCCP', [2]), ...pngChunk('pHYs', [3]), ...pngChunk('IDAT', [4]), ...pngChunk('IEND', [])];
+    const png = [...PNG_SIG, ...pngChunk('caBX', bytes('C2PA')), ...pngChunk('iTXt', [65]), ...pngChunk('tIME', [66]), ...kept, ...bytes('TRAILER-GPS-AT-THE-END')];
+    expect(Array.from(stripPng(new Uint8Array(png))!)).toEqual([...PNG_SIG, ...kept]);
+  });
+  it('refuses PNGs with an unknown critical chunk, a rotated eXIf or no IEND', () => {
+    const end = pngChunk('IEND', []);
+    expect(stripPng(new Uint8Array([...PNG_SIG, ...pngChunk('IHDR', [1]), ...pngChunk('CgBI', [1]), ...end]))).toBeNull();
+    expect(stripPng(new Uint8Array([...PNG_SIG, ...pngChunk('IHDR', [1]), ...pngChunk('eXIf', exif(6).slice(10)), ...end]))).toBeNull();
+    expect(stripPng(new Uint8Array([...PNG_SIG, ...pngChunk('IHDR', [1]), ...pngChunk('IDAT', [1])]))).toBeNull();
+    const upright = stripPng(new Uint8Array([...PNG_SIG, ...pngChunk('IHDR', [1]), ...pngChunk('eXIf', exif(1).slice(10)), ...end]))!;
+    expect(String.fromCharCode(...upright)).not.toContain('eXIf');
   });
   const webp = (orientation: number, exifPrefix = false) => {
     const chunk = (type: string, data: number[]) => {
@@ -219,6 +267,21 @@ describe('strip', () => {
       expect(new DataView(out.buffer).getUint32(4, true)).toBe(out.length - 8);
       expect(out.length % 2).toBe(0);
     }
+  });
+  const riff = (body: number[], trailer: number[] = []) => {
+    const n = body.length + 4;
+    return new Uint8Array([...bytes('RIFF'), n & 255, n >> 8, 0, 0, ...bytes('WEBP'), ...body, ...trailer]);
+  };
+  const webpChunk = (type: string, data: number[]) => [...bytes(type), data.length & 255, data.length >> 8, 0, 0, ...data, ...(data.length & 1 ? [0] : [])];
+  it('drops unknown WebP chunks and anything after the RIFF size', () => {
+    const image = webpChunk('VP8L', [1, 2]);
+    const out = stripWebp(riff([...webpChunk('C2PA', bytes('AUTHOR')), ...image], bytes('TRAILER-GPS')))!;
+    expect(Array.from(out)).toEqual(Array.from(riff(image)));
+  });
+  it('refuses WebPs without image data or cut short', () => {
+    expect(stripWebp(riff([...webpChunk('ICCP', [1, 2, 3, 4, 5, 6, 7, 8])]))).toBeNull();
+    const cut = riff(webpChunk('VP8L', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+    expect(stripWebp(cut.subarray(0, cut.length - 4))).toBeNull();
   });
   it('refuses rotated WebPs and non-WebP input', () => {
     expect(stripWebp(webp(6))).toBeNull();

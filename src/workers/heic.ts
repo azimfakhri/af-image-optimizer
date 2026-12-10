@@ -1,8 +1,13 @@
 /**
  * HEIC/HEIF decoding for browsers without native support (Chrome, Firefox).
- * libheif (LGPL-3.0) is loaded with a dynamic import, so it stays a separate, unmodified, replaceable file
- * that is only downloaded when someone actually drops a HEIC. See THIRD_PARTY_NOTICES.md.
+ * libheif (LGPL-3.0) is emitted as a plain file (vite.libheif.ts), not bundled, so the build ships the upstream file
+ * byte for byte (scripts/check-libheif.mjs verifies it). It's a separate, replaceable file that is only downloaded
+ * when someone actually drops a HEIC. See THIRD_PARTY_NOTICES.md.
  */
+
+/** Relative URL of the libheif file, set by vite.libheif.ts. */
+declare const __LIBHEIF_FILE__: string;
+const LIBHEIF_FILE = __LIBHEIF_FILE__;
 
 interface HeifImage {
   get_width(): number;
@@ -18,10 +23,7 @@ interface Libheif {
 let lib: Promise<Libheif> | null = null;
 
 function load(): Promise<Libheif> {
-  lib ??= import('libheif-js/libheif-wasm/libheif-bundle.mjs').then(async (m) => {
-    const mod = (m.default as (opts?: object) => Libheif | Promise<Libheif>)();
-    return await mod;
-  });
+  lib ??= (import(/* @vite-ignore */ new URL(LIBHEIF_FILE, import.meta.url).href) as Promise<{ default: () => Libheif | Promise<Libheif> }>).then((m) => m.default());
   lib.catch(() => (lib = null));
   return lib;
 }

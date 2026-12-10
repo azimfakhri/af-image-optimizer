@@ -53,7 +53,7 @@ src/
 tests/unit/                  Vitest tests for lib/ and core
 tests/e2e/                   Playwright tests; global-setup.ts generates synthetic fixtures into tests/e2e/.fixtures
 examples/                    integration demos (built into the site)
-scripts/                     fixture generation
+scripts/                     fixture generation, check-libheif.mjs (build ships upstream libheif)
 vercel.json                  static deploy + strict CSP (connect-src 'self'); /embed may be framed
 ```
 
@@ -64,11 +64,11 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Never upscale.** For fixed-ratio presets with a small source, crop at the largest size the source allows and add a note.
 - **Canvas limit:** keep every canvas at or under 16,777,216 px (the iOS Safari cap); larger crops are shrunk by the browser first, then Lanczos3.
 - **Transparency** comes from scanning pixels, not from the file having an alpha channel. With alpha: ≤256 colours → oxipng PNG (lossless palette), otherwise WebP with alpha.
-- **Never bigger:** return the original (metadata stripped, `lib/strip.ts`: JPEG, PNG, WebP) only when its dimensions and format already match the output. Never strip a JPEG or WebP whose EXIF orientation is not 1. AVIF has no stripper, so an AVIF original is never returned (it would keep its EXIF/GPS). In target mode, the size cap is `min(target, original size)`.
+- **Never bigger:** return the original (metadata stripped, `lib/strip.ts`: JPEG, PNG, WebP) only when its dimensions and format already match the output. Never strip a JPEG, PNG or WebP whose EXIF orientation is not 1. Strippers are allowlists: keep only image data and colour information, cut everything after the end of the image, and return null for a file they can't follow. AVIF has no stripper, so an AVIF original is never returned (it would keep its EXIF/GPS). In target mode, the size cap is `min(target, original size)`.
 - **WebP:** searches use method 4; the final encode uses method 6.
 - **AVIF:** opt-in format only (not used by Auto). Searches use speed 8, the final encode speed 6; quality ranges per format in `QUALITY_RANGE` (`lib/search.ts`). Import the single-threaded codec directly (`src/workers/avif.ts`), not `@jsquash/avif/encode`, which would bundle the unused multithreaded WASM. Keep it behind a dynamic `import()`: the npm build inlines its ~3.5 MB WASM. When bumping `@jsquash/avif`, update the libavif/libaom versions in THIRD_PARTY_NOTICES.md.
 - **Single-threaded WASM only** (no COOP/COEP headers needed). Parallelism comes from the worker pool.
-- **Licensing:** the project is MIT. Do not add GPL dependencies; libimagequant was rejected for this reason. The one LGPL exception is libheif (HEIC): it must stay an unmodified, separate chunk loaded with a dynamic `import()` (`src/workers/heic.ts`), listed in THIRD_PARTY_NOTICES.md with its licence in `licenses/`. Update both when bumping libheif-js.
+- **Licensing:** the project is MIT. Do not add GPL dependencies; libimagequant was rejected for this reason. The one LGPL exception is libheif (HEIC): it must stay an unmodified, separate file: emitted by `vite.libheif.ts` and loaded with a dynamic `import()` by URL (`src/workers/heic.ts`), never imported directly, because bundling re-minifies it and `?url` inlines it in library mode (`scripts/check-libheif.mjs` compares the build to upstream, in CI and before publishing), listed in THIRD_PARTY_NOTICES.md with its licence in `licenses/`. Update both when bumping libheif-js.
 - **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
 - jSquash packages must stay in `optimizeDeps.exclude` in `vite.config.ts`, because they load `.wasm` via `import.meta.url`.
 - `store.ts` keeps one AbortController per item; results from superseded runs are dropped.
