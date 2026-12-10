@@ -21,6 +21,7 @@ describe('parseWidths', () => {
     expect(parseWidths('  ')).toBeNull();
     expect(parseWidths('600, big')).toBeNull();
     expect(parseWidths('0')).toBeNull();
+    expect(parseWidths('12, 600')).toBeNull(); // below MIN_SRCSET_WIDTH
     expect(parseWidths('600.5')).toBeNull();
   });
 });

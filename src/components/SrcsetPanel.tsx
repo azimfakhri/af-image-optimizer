@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { parseWidths, SRCSET_WIDTHS } from '../lib/srcset';
+import { MIN_SRCSET_WIDTH, parseWidths, SRCSET_WIDTHS } from '../lib/srcset';
 import type { SrcsetConfig } from '../store';
 
 interface Props {
@@ -13,6 +13,9 @@ interface Props {
 export function SrcsetPanel({ config, onChange, sizes, onSizes }: Props) {
   const [widthsText, setWidthsText] = useState((config?.widths ?? SRCSET_WIDTHS).join(', '));
   const parsed = parseWidths(widthsText);
+  const apply = () => {
+    if (config && parsed && parsed.join() !== config.widths.join()) onChange({ ...config, widths: parsed });
+  };
 
   return (
     <fieldset className="mt-3 space-y-2 rounded-2xl border border-line bg-surface p-4">
@@ -35,11 +38,10 @@ export function SrcsetPanel({ config, onChange, sizes, onSizes }: Props) {
               aria-invalid={!parsed}
               className="input w-44"
               value={widthsText}
-              onChange={(e) => {
-                setWidthsText(e.target.value);
-                const w = parseWidths(e.target.value);
-                if (w && w.join() !== config.widths.join()) onChange({ ...config, widths: w });
-              }}
+              // Applied on blur or Enter, not per keystroke: typing 1200 would otherwise encode at 1, 12 and 120 px.
+              onChange={(e) => setWidthsText(e.target.value)}
+              onBlur={apply}
+              onKeyDown={(e) => e.key === 'Enter' && apply()}
             />
             px
           </label>
@@ -52,7 +54,7 @@ export function SrcsetPanel({ config, onChange, sizes, onSizes }: Props) {
             JPEG fallback (&lt;picture&gt;)
           </label>
           <p className="basis-full text-xs text-muted">
-            The preset size is the largest; widths at, above or just below it are skipped. {!parsed && <span className="text-danger">Enter widths like 600, 1200.</span>}
+            The preset size is the largest; widths at, above or just below it are skipped. {!parsed && <span className="text-danger">{`Enter widths like 600, 1200 (at least ${MIN_SRCSET_WIDTH}).`}</span>}
           </p>
         </div>
       )}

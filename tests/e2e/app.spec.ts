@@ -201,6 +201,22 @@ test('exports responsive sizes with an <img srcset> snippet', async ({ page }) =
   expect(Object.keys(files).sort()).toEqual(['landscape-1200w.webp', 'landscape-1600w.webp', 'landscape-600w.webp']);
 });
 
+test('srcset widths apply on blur, not while typing', async ({ page }) => {
+  await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const r = row(page, 'landscape.jpg');
+  await expect(r).toContainText(/WEBP: 600w .* · 1200w .* · 1600w/);
+  const widths = page.getByLabel('Srcset widths');
+  await widths.fill('8');
+  await expect(page.getByText(/Enter widths like 600, 1200/)).toBeVisible();
+  await widths.fill('800');
+  await page.waitForTimeout(800); // longer than the re-run debounce
+  await expect(r).toContainText(/WEBP: 600w .* · 1200w .* · 1600w/);
+  await widths.blur();
+  await expect(r).toContainText(/WEBP: 800w .* · 1600w/);
+});
+
 test('files with the same name get distinct outputs that match the srcset snippet', async ({ page }) => {
   await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
   const jpeg = await readFile(fixture('landscape.jpg'));

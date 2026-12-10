@@ -12,12 +12,15 @@ export function variantWidths(full: number, widths: readonly number[] = SRCSET_W
   return [...below, full];
 }
 
-/** "600, 1200 1800" → [600, 1200, 1800]. Null if empty or any entry isn't a whole number 1–20000. */
+/** Smallest width accepted in a srcset list. */
+export const MIN_SRCSET_WIDTH = 16;
+
+/** "600, 1200 1800" → [600, 1200, 1800]. Null if empty or any entry isn't a whole number 16–20000. */
 export function parseWidths(text: string): number[] | null {
   const parts = text.split(/[\s,]+/).filter(Boolean);
   if (!parts.length) return null;
   const nums = parts.map((p) => Number(p.replace(/w$/i, '')));
-  if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > 20000)) return null;
+  if (nums.some((n) => !Number.isInteger(n) || n < MIN_SRCSET_WIDTH || n > 20000)) return null;
   return [...new Set(nums)].sort((a, b) => a - b);
 }
 
