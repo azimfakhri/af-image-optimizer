@@ -239,10 +239,10 @@ describe('workerFailure', () => {
     'NetworkError when attempting to fetch resource.',
     'Load failed',
   ])('reports a codec that could not download: %s', (msg) => {
-    expect(workerFailure(new TypeError(msg))).toEqual({ error: CODEC_LOAD_FAILED });
+    expect(workerFailure(new TypeError(msg))).toEqual({ error: CODEC_LOAD_FAILED, fatal: true });
   });
   it('does not treat a failed WASM download as a crash', () => {
-    expect(workerFailure(new WebAssembly.RuntimeError('Aborted(both async and sync fetching of the wasm failed)'))).toEqual({ error: CODEC_LOAD_FAILED });
+    expect(workerFailure(new WebAssembly.RuntimeError('Aborted(both async and sync fetching of the wasm failed)'))).toEqual({ error: CODEC_LOAD_FAILED, fatal: true });
   });
   it('marks WASM traps and out-of-memory errors as fatal', () => {
     expect(workerFailure(new WebAssembly.RuntimeError('unreachable'))).toMatchObject({ fatal: true, error: expect.stringMatching(/out of memory/) });

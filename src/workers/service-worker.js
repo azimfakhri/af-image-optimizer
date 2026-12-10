@@ -27,14 +27,15 @@ self.addEventListener('activate', (event) =>
 async function precache() {
   const saveData = self.navigator.connection?.saveData === true;
   const cache = await caches.open(CACHE);
-  const wanted = saveData ? FILES.filter((f) => !LARGE.includes(f)) : FILES;
   // One failed file fails the install, so a partial download never replaces a working version.
   await Promise.all(
-    wanted.map(async (path) => {
+    FILES.map(async (path) => {
       if (await cache.match(path, MATCH)) return;
       const hashed = path.startsWith('/assets/');
       // Hashed files never change, so an update only downloads what's new.
       const previous = hashed ? await caches.match(path, MATCH) : undefined;
+      // Save-Data: don't download these, but keep a copy already stored, or activating would delete the only one.
+      if (!previous && saveData && LARGE.includes(path)) return;
       const response = previous ?? (await fetch(path, { cache: hashed ? 'default' : 'no-cache' }));
       if (!response.ok) throw new Error(`Couldn't cache ${path}: ${response.status}`);
       await cache.put(path, response);

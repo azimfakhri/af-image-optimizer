@@ -61,7 +61,8 @@ export const CODEC_LOAD_FAILED = "Couldn't download the encoder for this format.
 export function workerFailure(err: unknown): Pick<JobFailure, 'error' | 'fatal'> {
   const msg = err instanceof Error ? err.message : String(err);
   // Lazy codec chunks and WASM. Checked first: Emscripten reports a failed WASM fetch as a RuntimeError, not a crash.
-  if (/failed to fetch|networkerror|load failed|imported module|importing a module|fetching of the wasm/i.test(msg)) return { error: CODEC_LOAD_FAILED };
+  // Fatal because jSquash and the module map keep the failed load, so only a new worker can succeed on retry.
+  if (/failed to fetch|networkerror|load failed|imported module|importing a module|fetching of the wasm/i.test(msg)) return { error: CODEC_LOAD_FAILED, fatal: true };
   // A WASM trap leaves the module unusable, and these modules are cached for the worker's lifetime.
   if (err instanceof WebAssembly.RuntimeError) return { error: 'The encoder crashed on this image, probably out of memory.', fatal: true };
   if (/out of memory/i.test(msg)) return { error: OUT_OF_MEMORY, fatal: true };

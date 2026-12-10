@@ -28,6 +28,7 @@ describe('installHelp', () => {
   it('says plainly when installing is not possible', () => {
     const help = installHelp(UA.firefox);
     expect(help.steps).toEqual([]);
-    expect(help.note).toMatch(/still works offline/);
+    expect(help.note).toMatch(/can't install/);
+    expect(help.note).not.toMatch(/offline/);
   });
 });

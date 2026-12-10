@@ -18,7 +18,7 @@ export function installHelp(userAgent: string, maxTouchPoints = 0): InstallHelp 
   if (/Firefox\//.test(userAgent)) {
     return android
       ? { steps: ['Tap the menu button (three dots).', 'Tap "Install" or "Add to Home screen".'] }
-      : { steps: [], note: 'Firefox on computers can\'t install apps, but this page still works offline. Bookmark it to find it again.' };
+      : { steps: [], note: 'Firefox on computers can\'t install apps. Bookmark this page to find it again.' };
   }
   if (/Chrome\/|Chromium\/|Edg\//.test(userAgent)) {
     return android
@@ -28,5 +28,5 @@ export function installHelp(userAgent: string, maxTouchPoints = 0): InstallHelp 
   if (/Safari\//.test(userAgent) && /Macintosh/.test(userAgent)) {
     return { steps: ['Open the File menu at the top of the screen.', 'Choose "Add to Dock".'] };
   }
-  return { steps: [], note: 'Look for "Install" or "Add to Home Screen" in your browser\'s menu. If it isn\'t there, this page still works offline.' };
+  return { steps: [], note: 'Look for "Install" or "Add to Home Screen" in your browser\'s menu. If it isn\'t there, bookmark this page to find it again.' };
 }

@@ -186,9 +186,23 @@ test('a failed update keeps the working version', async ({ page, site, network }
   release(site);
   const files = JSON.parse(readFileSync(join(site, 'sw.js'), 'utf8').match(/const FILES = (\[.*\]);/)![1]) as string[];
   rmSync(join(site, files.find((f) => f.startsWith('/icons/'))!.slice(1)));
-  await page.evaluate(() => navigator.serviceWorker.ready.then((r) => r.update()).catch(() => {}));
-  await page.waitForTimeout(3000);
-  expect(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting)).toBe(false);
+  // Waits for the install to end, so a slow one can't pass as a failed one.
+  const outcome = await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const ended = new Promise<string>((done) => {
+      reg.addEventListener('updatefound', () => {
+        const worker = reg.installing!;
+        const check = () => {
+          if (worker.state === 'redundant' || worker.state === 'installed') done(worker.state);
+        };
+        worker.addEventListener('statechange', check);
+        check();
+      });
+    });
+    await reg.update().catch(() => {});
+    return ended;
+  });
+  expect(outcome).toBe('redundant');
 
   network.up = false;
   await page.reload();
@@ -196,7 +210,7 @@ test('a failed update keeps the working version', async ({ page, site, network }
   expect(await cacheNames(page)).toEqual(expect.arrayContaining(before));
 });
 
-test('Save-Data skips AVIF and libheif, and first use caches them', async ({ page, site, network, browserName }) => {
+test('Save-Data skips AVIF and libheif, first use caches them, and updates keep them', async ({ page, context, site, network, browserName }) => {
   test.skip(browserName !== 'chromium', 'Same code path everywhere; the AVIF encode is slow.');
   const sw = join(site, 'sw.js');
   const source = readFileSync(sw, 'utf8');
@@ -215,6 +229,8 @@ test('Save-Data skips AVIF and libheif, and first use caches them', async ({ pag
   expect(await has('libheif-bundle-')).toBe(false);
   expect(await has('mozjpeg_enc-')).toBe(true);
 
+  await expect(page.getByRole('status').filter({ hasText: 'Works offline' })).toHaveText('Works offline, except AVIF and HEIC until first used');
+
   await page.getByLabel('Output format').selectOption('avif');
   await addFiles(page, ['landscape.jpg']);
   expect(isAvif(await output(page, 'landscape.jpg'))).toBe(true);
@@ -222,8 +238,71 @@ test('Save-Data skips AVIF and libheif, and first use caches them', async ({ pag
 
   network.up = false;
   await page.reload();
+  await expect(page.getByRole('status').filter({ hasText: 'Works offline' })).toHaveText('Works offline, except HEIC until first used');
+  await page.getByLabel('Output format').selectOption('avif');
   await addFiles(page, ['portrait.jpg']);
-  await output(page, 'portrait.jpg');
+  expect(isAvif(await output(page, 'portrait.jpg'))).toBe(true);
+  network.up = true;
+
+  // An update keeps the AVIF encoder it already has, but still doesn't download HEIC.
+  release(site);
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting), { timeout: 60_000 }).toBe(true);
+  await page.close();
+  const next = await context.newPage();
+  await next.goto('/');
+  await expect.poll(() => cacheNames(next), { timeout: 60_000 }).toEqual(['af-image-optimizer-next']);
+  network.up = false;
+  await next.reload();
+  await next.getByLabel('Output format').selectOption('avif');
+  await addFiles(next, ['landscape.jpg']);
+  expect(isAvif(await output(next, 'landscape.jpg'))).toBe(true);
+  await expect(next.getByRole('status').filter({ hasText: 'Works offline' })).toHaveText('Works offline, except HEIC until first used');
+});
+
+test('retrying works after the connection returns', async ({ page, site, network }) => {
+  // No service worker, as when the connection drops before caching finishes.
+  rmSync(join(site, 'sw.js'));
+  await page.goto('/');
+  // A PNG first, so one worker is running and the WebP encoder hasn't been fetched.
+  await addFiles(page, ['logo-transparent.png']);
+  await output(page, 'logo-transparent.png');
+
+  network.up = false;
+  await addFiles(page, ['portrait.jpg']);
+  const failed = page.getByRole('listitem').filter({ hasText: 'portrait.jpg' });
+  await expect(failed).toContainText("Couldn't download the encoder");
+
+  network.up = true;
+  await failed.getByRole('button', { name: 'Retry' }).click();
+  expect(isWebp(await output(page, 'portrait.jpg'))).toBe(true);
+});
+
+test('the install steps stay on screen on a phone once offline is ready', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/');
+  await installed(page);
+  await page.locator('summary', { hasText: 'Install app' }).click();
+  const panel = page.locator('details > div.absolute');
+  await expect(panel).toBeVisible();
+  const box = (await panel.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+});
+
+test('Install app stays hidden after a reload, until the browser offers it again', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => dispatchEvent(new Event('appinstalled')));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Image Optimizer' })).toBeVisible();
+  await expect(page.locator('summary', { hasText: 'Install app' })).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const event = new Event('beforeinstallprompt');
+    Object.assign(event, { prompt: async () => {} });
+    dispatchEvent(event);
+  });
+  await expect(page.getByRole('button', { name: 'Install app' })).toBeVisible();
 });
 
 test('the production headers never let sw.js or the manifest go stale', async ({ request }) => {

@@ -1,23 +1,27 @@
 import { useEffect, useState } from 'react';
+import { missingOffline } from '../lib/precache';
+import { cachedUrls } from '../pwa';
 
-/** Shown once the service worker has finished caching, which is when working offline becomes true. */
+/** Shown once the service worker has finished caching, and says what the cache really holds. */
 export function OfflineStatus() {
-  const [ready, setReady] = useState(false);
+  const [missing, setMissing] = useState<string[] | null>(null);
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     let live = true;
-    void navigator.serviceWorker.ready.then(() => {
-      if (live) setReady(true);
-    });
+    void navigator.serviceWorker.ready
+      .then(cachedUrls)
+      .then((urls) => {
+        if (live) setMissing(missingOffline(urls));
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
   }, []);
-  if (!ready) return null;
-  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+  if (!missing) return null;
   return (
     <span role="status" className="text-sm text-muted">
-      {saveData ? 'Works offline, except AVIF and HEIC until first used' : 'Works offline'}
+      {missing.length ? `Works offline, except ${missing.join(' and ')} until first used` : 'Works offline'}
     </span>
   );
 }

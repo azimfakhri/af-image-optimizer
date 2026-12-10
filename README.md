@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.jpeg" alt="af-image-optimizer logo" width="320">
+</p>
+
 # Image Optimizer
 
 **Compress images 90%+ in the browser. Nothing is uploaded. Drop it into any app.**

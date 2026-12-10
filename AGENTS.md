@@ -16,7 +16,7 @@ npm run lint                 # oxlint
 npm run build                # tsc -b && vite build → dist/ (site: app, /embed, /examples/*)
 npm run build:lib            # npm package → dist-lib/ (vite.lib.config.ts + tsconfig.lib.json)
 node scripts/licenses.mjs    # licence allowlist and bundled licence texts (--write regenerates them)
-node scripts/make-icons.mjs  # regenerates the committed app icons in public/icons
+node scripts/make-icons.mjs  # regenerates the favicon, app icons and docs/logo.jpeg from docs/logo-source.jpeg
 ./scripts/make-fixtures.sh   # macOS only: extra manual-testing fixtures in tests/fixtures/ (gitignored)
 ```
 Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for UI, worker or integration changes also `npm run test:e2e` (first time: `npx playwright install`).
@@ -80,7 +80,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Worker pool:** a replacement worker starts only when a job needs one, never on failure (an unloadable worker would respawn forever). A WASM trap or out-of-memory error marks the failure `fatal`, so the pool drops that worker: its cached WASM modules can't be trusted.
 - **Megapixel cap:** `probe()` only sees dimensions inside its header window, so the worker enforces `MAX_SOURCE_MP` again after decoding.
 - **Single-threaded WASM only** (no COOP/COEP headers needed). Parallelism comes from the worker pool.
-- **Service worker:** site only, registered from `main.tsx`, never by embeds or the npm package. It handles same-origin GETs of `/` and app files only; `/embed` and `/examples` go to the network, because cached HTML would keep the wrong CSP. `/` is network first with a 3 s fallback, hashed files are cache first. No `skipWaiting`: a new version waits for old pages to close, since they may still need their files. Installs are all-or-nothing, so a failed download keeps the working version. AVIF and libheif are skipped with Save-Data, then cached on first use. The file list is generated from the build output on disk, so new chunks are included automatically.
+- **Service worker:** site only, registered from `main.tsx`, never by embeds or the npm package. It handles same-origin GETs of `/` and app files only; `/embed` and `/examples` go to the network, because cached HTML would keep the wrong CSP. `/` is network first with a 3 s fallback, hashed files are cache first. No `skipWaiting`: a new version waits for old pages to close, since they may still need their files. Installs are all-or-nothing, so a failed download keeps the working version. AVIF and libheif are skipped with Save-Data, then cached on first use and carried across updates. The version hashes the output, `vercel.json` and the template, so a headers-only change still replaces the cached `/`. A failed codec download is `fatal`, because jSquash keeps the failed load in that worker. The file list is generated from the build output on disk, so new chunks are included automatically.
 - **Worker starts are sequential** (`Pool.pump`): in WebKit, workers started together skipped the service worker and failed offline. Tested in Playwright's WebKit; the cause is inferred.
 - **`persist()`** is called only in installed apps, because Firefox shows a permission prompt for it.
 - **Offline e2e:** drop the connection on the server (`network.up` in `tests/e2e/pwa.spec.ts`). `context.setOffline()` doesn't reach service worker fetches in Firefox. Other specs block service workers (`playwright.config.ts`).

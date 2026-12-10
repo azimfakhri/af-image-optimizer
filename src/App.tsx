@@ -100,7 +100,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
         <div className="flex flex-wrap items-start justify-between gap-3">
           <PresetBar value={o.presetId} onChange={o.selectPreset} />
           {!embedded && (
-            <div className="flex items-center gap-3">
+            <div className="relative flex flex-wrap items-center gap-3">
               <OfflineStatus />
               <InstallApp />
               <ThemeToggle />
