@@ -13,14 +13,17 @@ export function variantWidths(full: number, widths: readonly number[] = SRCSET_W
 /** Width bounds accepted in a srcset list. */
 export const MIN_SRCSET_WIDTH = 16;
 export const MAX_SRCSET_WIDTH = 20000;
+/** Each width is a separate encode, so a long list (e.g. from an iframe URL) would tie up the device. */
+export const MAX_SRCSET_WIDTHS = 12;
 
-/** "600, 1200 1800" → [600, 1200, 1800]. Null if empty or any entry isn't a whole number 16–20000. */
+/** "600, 1200 1800" → [600, 1200, 1800]. Null if empty, over 12 widths, or any entry isn't a whole number 16–20000. */
 export function parseWidths(text: string): number[] | null {
   const parts = text.split(/[\s,]+/).filter(Boolean);
   if (!parts.length) return null;
   const nums = parts.map((p) => Number(p.replace(/w$/i, '')));
   if (nums.some((n) => !Number.isInteger(n) || n < MIN_SRCSET_WIDTH || n > MAX_SRCSET_WIDTH)) return null;
-  return [...new Set(nums)].sort((a, b) => a - b);
+  const unique = [...new Set(nums)];
+  return unique.length > MAX_SRCSET_WIDTHS ? null : unique.sort((a, b) => a - b);
 }
 
 export interface SrcsetCandidate {

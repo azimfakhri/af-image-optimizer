@@ -1,6 +1,6 @@
 import { parseAspect, type CropPosition } from './geometry';
 import type { Settings } from './presets';
-import { parseWidths } from './srcset';
+import { MAX_SRCSET_WIDTHS, parseWidths } from './srcset';
 
 /**
  * Settings for the web component (attributes) and the iframe embed (URL parameters), both kebab-case:
@@ -39,7 +39,7 @@ const posInt = (min: number, max: number) => (v: string) => {
 const widths = (v: string) => {
   const w = parseWidths(v);
   if (w) return w;
-  throw new Error('expected widths like "600,1200" (each 16–20000)');
+  throw new Error(`expected up to ${MAX_SRCSET_WIDTHS} widths like "600,1200" (each 16–20000)`);
 };
 
 const parsers: Record<(typeof SETTING_PARAMS)[number], [keyof Settings, (v: string) => unknown]> = {

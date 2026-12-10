@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { resolveSettings } from '../../src/core';
+import { createOptimizer, resolveSettings } from '../../src/core';
 import { readDimensions, readOrientation } from '../../src/lib/dimensions';
 import { Pool } from '../../src/lib/pipeline';
-import type { JobRequest } from '../../src/workers/protocol';
+import { OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type JobRequest } from '../../src/workers/protocol';
 
 describe('readDimensions', () => {
   it('reads JPEG SOF after APP segments', () => {
@@ -94,16 +94,23 @@ class FakeWorker {
   constructor() {
     FakeWorker.all.push(this);
   }
+  onmessageerror: (() => void) | null = null;
   postMessage(job: JobRequest) {
     this.job = job;
   }
   terminate() {
     this.terminated = true;
   }
-  finish() {
+  finish(extra: object = {}) {
     const id = this.job!.id;
     this.job = null;
-    this.onmessage?.({ data: { id, ok: false, error: 'done' } } as MessageEvent);
+    this.onmessage?.({ data: { id, ok: false, error: 'done', ...extra } } as MessageEvent);
+  }
+  ready() {
+    this.onmessage?.({ data: { ready: true } } as MessageEvent);
+  }
+  crash() {
+    this.onerror?.({ preventDefault() {} } as ErrorEvent);
   }
 }
 
@@ -138,5 +145,105 @@ describe('Pool', () => {
     pool.cancel('a');
     expect(await a).toMatchObject({ ok: false, error: 'cancelled' });
     expect(FakeWorker.all[0].terminated).toBe(true);
+  });
+  const pool1 = () => {
+    FakeWorker.all = [];
+    return new Pool({ concurrency: 1, workerFactory: () => new FakeWorker() as unknown as Worker });
+  };
+  it('does not respawn a worker that fails to load', async () => {
+    const pool = pool1();
+    const a = pool.run(job('a'));
+    FakeWorker.all[0].crash();
+    expect(await a).toMatchObject({ ok: false, error: WORKER_START_FAILED });
+    expect(FakeWorker.all).toHaveLength(1); // no job, so no replacement
+    expect(FakeWorker.all[0].terminated).toBe(true);
+    const b = pool.run(job('b')); // a later job tries again
+    expect(FakeWorker.all).toHaveLength(2);
+    FakeWorker.all[1].crash();
+    expect(await b).toMatchObject({ error: WORKER_START_FAILED });
+  });
+  it('gives each queued job one worker when workers keep failing', async () => {
+    const pool = pool1();
+    const runs = [pool.run(job('a')), pool.run(job('b'))];
+    FakeWorker.all[0].crash();
+    FakeWorker.all[1].crash();
+    expect(await Promise.all(runs)).toMatchObject([{ id: 'a', ok: false }, { id: 'b', ok: false }]);
+    expect(FakeWorker.all).toHaveLength(2);
+  });
+  it('reports a crash after the worker started as out of memory', async () => {
+    const pool = pool1();
+    const a = pool.run(job('a'));
+    FakeWorker.all[0].ready();
+    FakeWorker.all[0].crash();
+    expect(await a).toMatchObject({ ok: false, error: OUT_OF_MEMORY });
+  });
+  it('ignores the ready message for job state', () => {
+    const pool = pool1();
+    pool.run(job('a'));
+    pool.run(job('b'));
+    FakeWorker.all[0].ready();
+    expect(busy()).toEqual(['a']);
+  });
+  it('replaces a worker after a fatal failure, but keeps it after a normal one', async () => {
+    const pool = pool1();
+    const a = pool.run(job('a'));
+    const b = pool.run(job('b'));
+    FakeWorker.all[0].finish();
+    await a;
+    expect(FakeWorker.all).toHaveLength(1);
+    expect(busy()).toEqual(['b']);
+    FakeWorker.all[0].finish({ fatal: true });
+    await b;
+    expect(FakeWorker.all[0].terminated).toBe(true);
+    pool.run(job('c'));
+    expect(FakeWorker.all).toHaveLength(2);
+    expect(busy()).toEqual(['c']);
+  });
+  it('fails the job when the response cannot be read', async () => {
+    const pool = pool1();
+    const a = pool.run(job('a'));
+    FakeWorker.all[0].onmessageerror!();
+    expect(await a).toMatchObject({ ok: false, error: expect.stringContaining('Could not read') });
+  });
+});
+
+describe('workerFailure', () => {
+  it('marks WASM traps and out-of-memory errors as fatal', () => {
+    expect(workerFailure(new WebAssembly.RuntimeError('unreachable'))).toMatchObject({ fatal: true, error: expect.stringMatching(/out of memory/) });
+    expect(workerFailure(new RangeError('Out of memory at ImageData creation'))).toEqual({ error: OUT_OF_MEMORY, fatal: true });
+  });
+  it('keeps other errors, and the worker', () => {
+    expect(workerFailure(new Error('The source image could not be decoded.'))).toEqual({ error: 'Could not decode this image (corrupt or unsupported).' });
+    expect(workerFailure(new Error('nope'))).toEqual({ error: 'nope' });
+  });
+});
+
+describe('optimizer errors', () => {
+  const opt = (reply: object) =>
+    createOptimizer({
+      workerFactory: () => {
+        const w = new FakeWorker();
+        w.postMessage = (j: JobRequest) => queueMicrotask(() => w.onmessage?.({ data: { id: j.id, ok: false, ...reply } } as MessageEvent));
+        return w as unknown as Worker;
+      },
+    });
+  const jpeg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'a.jpg');
+  it('maps failures to error codes', async () => {
+    await expect(opt({ error: TOO_MANY_MEGAPIXELS }).optimize(jpeg)).rejects.toMatchObject({ code: 'too-large' });
+    await expect(opt({ error: OUT_OF_MEMORY }).optimize(jpeg)).rejects.toMatchObject({ code: 'memory' });
+    await expect(opt({ error: 'The encoder crashed on this image, probably out of memory.' }).optimize(jpeg)).rejects.toMatchObject({ code: 'memory' });
+  });
+  it('does not start a job when aborted during the probe', async () => {
+    FakeWorker.all = [];
+    const o = createOptimizer({ workerFactory: () => new FakeWorker() as unknown as Worker });
+    const ctl = new AbortController();
+    const p = o.optimize(jpeg, {}, { signal: ctl.signal });
+    ctl.abort();
+    await expect(p).rejects.toMatchObject({ code: 'cancelled' });
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+  it('limits the number of srcset widths', () => {
+    expect(() => resolveSettings({ srcset: Array.from({ length: 13 }, (_, i) => 100 + i) })).toThrow(/at most 12/);
+    expect(resolveSettings({ srcset: Array.from({ length: 12 }, (_, i) => 100 + i) }).srcset).toHaveLength(12);
   });
 });
