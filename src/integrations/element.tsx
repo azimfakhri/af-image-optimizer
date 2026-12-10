@@ -70,6 +70,9 @@ export class ImageOptimizerElement extends HTMLElement {
       const style = document.createElement('style');
       style.textContent = shadowCss(css);
       this.mount = document.createElement('div');
+      // Focusable, so clicking anywhere in the component makes it the target of a paste.
+      this.mount.tabIndex = -1;
+      this.mount.style.outline = 'none';
       shadow.append(style, this.mount);
       hoistProperties(css);
     }

@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { ACCEPT, filesFromDataTransfer, filesFromInput, type Picked } from '../lib/folderInput';
 import { pastedName } from '../lib/naming';
 
-export function DropZone({ onFiles, compact }: { onFiles: (p: Picked[]) => void; compact: boolean }) {
+export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) => void; compact: boolean; note: string }) {
   const [over, setOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
+  const zone = useRef<HTMLDivElement>(null);
 
-  // Paste from clipboard anywhere on the page.
+  // Paste from clipboard anywhere on the page. In a web component the page isn't ours: only take pastes aimed at it.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      const root = zone.current?.getRootNode();
+      if (root instanceof ShadowRoot && !e.composedPath().includes(root.host)) return;
       const files = Array.from(e.clipboardData?.files ?? []);
       if (!files.length) return;
       e.preventDefault();
@@ -27,6 +30,7 @@ export function DropZone({ onFiles, compact }: { onFiles: (p: Picked[]) => void;
 
   return (
     <div
+      ref={zone}
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);
@@ -52,7 +56,7 @@ export function DropZone({ onFiles, compact }: { onFiles: (p: Picked[]) => void;
         </button>
       </div>
       {!compact && (
-        <p className="mt-4 text-xs text-muted">🔒 Processed on your device. Your images are never uploaded.</p>
+        <p className="mt-4 text-xs text-muted">🔒 {note}</p>
       )}
       <input
         ref={fileInput}

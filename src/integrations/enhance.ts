@@ -20,6 +20,19 @@ export interface Enhanced {
 
 const ours = new WeakSet<Event>();
 
+/** Run a host callback; its bugs surface as uncaught errors, but can't wedge the input or block the form. */
+function safely(callback: () => void) {
+  try {
+    callback();
+  } catch (e) {
+    setTimeout(() => {
+      throw e;
+    });
+  }
+}
+
+const sameFile = (a: File, b: File) => a === b || (a.name === b.name && a.size === b.size && a.lastModified === b.lastModified);
+
 /**
  * Optimise images picked in an existing `<input type="file">` before the page sees them.
  * The original `change` event is held back; once done, the input's `files` are replaced and
@@ -36,6 +49,25 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
   let current: Promise<void> = Promise.resolve();
   let pending = false;
   let abort: AbortController | null = null;
+  let submitHeld = false;
+
+  /** Stop treating a batch as in progress. A new batch sets this up again. */
+  function settle() {
+    pending = false;
+    input.removeAttribute('data-optimizing');
+  }
+
+  function cancelRun() {
+    abort?.abort();
+    abort = null;
+    settle();
+  }
+
+  /** Whether the input still holds the selection this batch started from (a form reset fires no `change`). */
+  const stillSelected = (files: File[]) => {
+    const now = Array.from(input.files ?? []);
+    return now.length === files.length && now.every((f, i) => sameFile(f, files[i]));
+  };
 
   async function run(files: File[]) {
     optimizer ??= createOptimizer(pool);
@@ -43,9 +75,21 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     const ctl = (abort = new AbortController());
     pending = true;
     input.setAttribute('data-optimizing', '');
+    try {
+      await replaceFiles(files, ctl);
+    } catch (e) {
+      // The input keeps the original files, and a held submit still goes through.
+      if (!ctl.signal.aborted) settle();
+      setTimeout(() => {
+        throw e;
+      });
+    }
+  }
+
+  async function replaceFiles(files: File[], ctl: AbortController) {
     let done = 0;
     const images = files.filter(isAcceptedImage);
-    onProgress?.(0, images.length);
+    safely(() => onProgress?.(0, images.length));
     const results: (OptimizeResult | OptimizeError)[] = [];
     const out = await Promise.all(
       files.map(async (f) => {
@@ -55,29 +99,31 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
           const set = optimizeOptions.srcset ? await optimizer!.srcset(f, optimizeOptions, call) : null;
           const r = set ? set.variants[set.variants.length - 1] : await optimizer!.optimize(f, optimizeOptions, call);
           results.push(r);
-          onProgress?.(++done, images.length, r);
+          ++done;
+          safely(() => onProgress?.(done, images.length, r));
           return set ? [...set.variants, ...(set.fallback ?? [])].map((v) => v.file) : r.file;
         } catch (e) {
           const err = e instanceof OptimizeError ? e : new OptimizeError('failed', String(e));
           results.push(err);
-          if (err.code !== 'cancelled') onError?.(f, err);
-          onProgress?.(++done, images.length);
+          if (err.code !== 'cancelled') safely(() => onError?.(f, err));
+          ++done;
+          safely(() => onProgress?.(done, images.length));
           return f;
         }
       }),
     );
     if (ctl.signal.aborted) return;
+    if (!stillSelected(files)) return settle();
     const dt = new DataTransfer();
     for (const f of out.flat()) dt.items.add(f);
     input.files = dt.files;
-    pending = false;
-    input.removeAttribute('data-optimizing');
+    settle();
     for (const type of ['input', 'change']) {
       const ev = new Event(type, { bubbles: true });
       ours.add(ev);
       input.dispatchEvent(ev);
     }
-    onDone?.(results);
+    safely(() => onDone?.(results));
   }
 
   const hasImages = () => Array.from(input.files ?? []).some(isAcceptedImage);
@@ -87,7 +133,9 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     if (!ours.has(e) && hasImages()) e.stopImmediatePropagation();
   };
   const onChange = (e: Event) => {
-    if (ours.has(e) || !hasImages()) return;
+    if (ours.has(e)) return;
+    // A new selection, even one with no images, makes the running batch stale: it must not overwrite this one.
+    if (!hasImages()) return cancelRun();
     e.stopImmediatePropagation();
     current = run(Array.from(input.files ?? []));
   };
@@ -96,9 +144,15 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     // Hold the submit entirely (the page's handlers must not see the unoptimised files), then replay it.
     e.preventDefault();
     e.stopImmediatePropagation();
+    // A double click holds one submit, not two.
+    if (submitHeld) return;
+    submitHeld = true;
     const form = e.target as HTMLFormElement;
     const submitter = e.submitter;
-    current.then(() => form.requestSubmit(submitter as HTMLElement | null));
+    current.then(() => {
+      submitHeld = false;
+      form.requestSubmit(submitter as HTMLElement | null);
+    });
   };
 
   input.addEventListener('change', onChange, { capture: true });
@@ -109,7 +163,7 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
   return {
     ready: () => current,
     dispose() {
-      abort?.abort();
+      cancelRun();
       input.removeEventListener('change', onChange, { capture: true });
       input.removeEventListener('input', onInput, { capture: true });
       form?.removeEventListener('submit', onSubmit, { capture: true });

@@ -24,6 +24,56 @@ test('enhance(): HEIC files are converted too', async ({ page }) => {
   expect(Number(bytes)).toBeLessThanOrEqual(100 * 1024);
 });
 
+test('enhance(): a newer selection without images is not overwritten by the running batch', async ({ page }) => {
+  await page.goto('/examples/enhance.html');
+  const input = page.locator('#photos');
+  await input.setInputFiles(fixture('landscape.jpg'));
+  await input.setInputFiles({ name: 'doc.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
+  await expect(input).not.toHaveAttribute('data-optimizing');
+  await page.waitForTimeout(3000); // longer than the batch would have taken
+  expect(await input.evaluate((el: HTMLInputElement) => [...el.files!].map((f) => f.name))).toEqual(['doc.pdf']);
+});
+
+test('<image-optimizer> leaves pastes aimed at the host page alone and takes its own', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium can build a ClipboardEvent with files');
+  await page.goto('/examples/web-component.html');
+  const paste = (target: string) =>
+    page.evaluate((target) => {
+      const el = target === 'host' ? document.body.appendChild(document.createElement('textarea')) : document.querySelector('image-optimizer')!.shadowRoot!.querySelector('div')!;
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(4)], 'pasted.png', { type: 'image/png' }));
+      const ev = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, composed: true, cancelable: true });
+      el.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    }, target);
+  expect(await paste('host')).toBe(false);
+  await expect(page.getByRole('listitem')).toHaveCount(0);
+  expect(await paste('component')).toBe(true);
+  await expect(page.getByRole('listitem').filter({ hasText: 'pasted.png' })).toBeVisible();
+});
+
+test('<image-optimizer> releases its output blob URLs when removed', async ({ page }) => {
+  await page.goto('/examples/web-component.html');
+  await page.locator('image-optimizer input[type=file][multiple]').setInputFiles(fixture('landscape.jpg'));
+  const img = page.locator('image-optimizer li img');
+  await expect(img).toHaveAttribute('src', /^blob:/);
+  const src = (await img.getAttribute('src'))!;
+  const readable = () => page.evaluate((u) => fetch(u).then(() => true, () => false), src);
+  expect(await readable()).toBe(true);
+  await page.evaluate(() => document.querySelector('image-optimizer')!.remove());
+  await expect.poll(readable).toBe(false);
+});
+
+test('embeds say where the images go; the site itself says they stay', async ({ page }) => {
+  await page.goto('/examples/iframe.html');
+  const frame = page.frameLocator('#opt');
+  await expect(frame.getByText('the images go to localhost:4173')).toBeVisible();
+  await page.goto('/examples/web-component.html');
+  await expect(page.getByText('the images go to this site')).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByText('Your images are never uploaded.')).toBeVisible();
+});
+
 test('<image-optimizer> web component emits optimized files', async ({ page }) => {
   await page.goto('/examples/web-component.html');
   // Playwright locators pierce the shadow root.

@@ -74,7 +74,8 @@ export class Pool {
   private factory: WorkerFactory;
 
   constructor(opts: PoolOptions = {}) {
-    this.size = opts.concurrency ?? defaultConcurrency();
+    // At least one worker: with none, every job would wait forever.
+    this.size = Math.max(1, Math.floor(opts.concurrency ?? defaultConcurrency()) || 1);
     this.budget = opts.budgetMP ?? defaultBudgetMP();
     const url = opts.workerUrl;
     this.factory = opts.workerFactory ?? (url ? () => startWorker(url) : defaultWorkerFactory);

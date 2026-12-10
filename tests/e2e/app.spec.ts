@@ -35,6 +35,23 @@ test('a worker that fails to load is reported once, without respawning', async (
   expect(seen).toBeLessThanOrEqual(1);
 });
 
+test('Reset to preset returns the compare slider to the preset quality', async ({ page }) => {
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const r = row(page, 'landscape.jpg');
+  const preset = (await r.textContent())!.match(/ q(\d+)/)![1];
+  await r.getByRole('button', { name: /^Compare / }).click();
+  const slider = page.getByRole('slider', { name: 'Quality' });
+  await slider.fill('40');
+  await expect(r).toContainText('custom q40');
+  await page.getByRole('button', { name: 'Reset to preset' }).click();
+  await expect(r).not.toContainText('custom q');
+  await expect(slider).toHaveValue(preset);
+  // Showing the preset's quality isn't a new choice.
+  await page.waitForTimeout(600);
+  await expect(r).not.toContainText('custom q');
+});
+
 test('applies EXIF orientation so the photo comes out upright', async ({ page }) => {
   await addFiles(page, ['rotated-exif.jpg']);
   const o = await output(page, 'rotated-exif.jpg', [

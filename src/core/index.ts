@@ -93,6 +93,15 @@ export async function probe(file: Blob): Promise<Probe> {
 /** Fields where an explicit `undefined` means "off/unbounded" instead of "use the preset's value". */
 const CLEARABLE = new Set(['maxWidth', 'maxHeight', 'minAspect', 'maxAspect']);
 
+/** Allowed ranges of the numeric settings. */
+const NUMERIC_RANGES: [keyof Settings & ('maxWidth' | 'maxHeight' | 'quality' | 'ssimTarget' | 'targetKB'), number, number][] = [
+  ['maxWidth', 1, Number.MAX_SAFE_INTEGER],
+  ['maxHeight', 1, Number.MAX_SAFE_INTEGER],
+  ['quality', 1, 100],
+  ['ssimTarget', 0.01, 1],
+  ['targetKB', 1, Number.MAX_SAFE_INTEGER],
+];
+
 export function resolveSettings(opts: OptimizeOptions = {}): Settings {
   const { preset, minAspect, maxAspect, ...rest } = opts;
   const overrides: Partial<Settings> = { ...rest };
@@ -100,6 +109,10 @@ export function resolveSettings(opts: OptimizeOptions = {}): Settings {
   if ('maxAspect' in opts) overrides.maxAspect = maxAspect === undefined ? undefined : parseAspect(maxAspect);
   const defined = Object.fromEntries(Object.entries(overrides).filter(([k, v]) => v !== undefined || CLEARABLE.has(k)));
   const s: Settings = mergeSettings(getPreset(preset ?? 'content').settings, defined);
+  for (const [key, min, max] of NUMERIC_RANGES) {
+    const v = s[key];
+    if (v !== undefined && !(Number.isFinite(v) && v >= min && v <= max)) throw new TypeError(`${key} must be a number from ${min} to ${max}, got ${v}.`);
+  }
   if (s.minAspect && s.maxAspect && s.minAspect > s.maxAspect)
     throw new TypeError(`minAspect (${s.minAspect}) is larger than maxAspect (${s.maxAspect}).`);
   if (s.srcset && (!s.srcset.length || s.srcset.some((w) => !Number.isInteger(w) || w < MIN_SRCSET_WIDTH || w > MAX_SRCSET_WIDTH)))
