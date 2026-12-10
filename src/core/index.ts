@@ -177,6 +177,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     options: OptimizeOptions | undefined,
     call: CallOptions = {},
     extra: Pick<JobRequest, 'widths' | 'source'> = {},
+    after?: string,
   ) {
     if (call.signal?.aborted) throw new OptimizeError('cancelled', 'Cancelled.');
     const info = call.probe ?? (await probe(file));
@@ -190,7 +191,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     const onAbort = () => pool?.cancel(id);
     call.signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const res = await getPool().run({ id, kind, file, inputFormat: info.format, settings, ...extra }, cost);
+      const res = await getPool().run({ id, kind, file, inputFormat: info.format, settings, ...extra }, cost, after);
       if (!res.ok) throw toError(res.error);
       if (res.kind !== kind) throw new OptimizeError('failed', 'Unexpected worker response.');
       return { res: res as Extract<JobResponse, { ok: true; kind: K }>, info, settings };
@@ -199,8 +200,8 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     }
   }
 
-  async function encode(file: Blob, options: OptimizeOptions | undefined, call: CallOptions, source?: ResizedSource): Promise<OptimizeResult> {
-    const { res, info, settings } = await submit('encode', file, options, call, { source });
+  async function encode(file: Blob, options: OptimizeOptions | undefined, call: CallOptions, source?: ResizedSource, after?: string): Promise<OptimizeResult> {
+    const { res, info, settings } = await submit('encode', file, options, call, { source }, after);
     const base = call.name ?? (file instanceof File ? file.name : 'image');
     const out = new File([res.buffer], outputName(base, EXT[res.format], settings.suffix), { type: MIME[res.format] });
     return {
@@ -220,67 +221,92 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     };
   }
 
+  /** `onResized` gets the id to release once the pixels are no longer needed. */
+  async function exportSet(file: Blob, options: OptimizeOptions | undefined, call: CallOptions, onResized: (id: string) => void): Promise<SrcsetResult> {
+    const s = resolveSettings(options);
+    const name = call.name ?? (file instanceof File ? file.name : 'image');
+    const c: CallOptions = { ...call, name, probe: call.probe ?? (await probe(file)) };
+    const widths = s.srcset ?? SRCSET_WIDTHS;
+    const { res: resized } = await submit('resize', file, s, c, { widths });
+    onResized(resized.id);
+    const { inWidth, inHeight } = resized;
+    const fullSize = resized.sizes[resized.sizes.length - 1];
+
+    const encodeFull = (base: Settings, size?: ResizedSource['size']) => encode(file, base, c, { ...fullSize, inWidth, inHeight, size, last: !s.srcsetFallback }, resized.id);
+    /**
+     * Every width below `full`, pinned to the full-size output's format (a downscaled flat logo would otherwise flip
+     * PNG → WebP). Largest first, so the longest encode doesn't start last.
+     */
+    const encodeSmaller = (base: Settings, format: OutputFormat, full: number) => {
+      const wanted = new Set(variantWidths(full, widths).slice(0, -1));
+      return Promise.all(
+        resized.sizes
+          .slice(0, -1)
+          .filter((r) => wanted.has(r.img.width))
+          .reverse()
+          .map((r) => encode(file, { ...base, format }, c, { ...r, inWidth, inHeight, last: !s.srcsetFallback }, resized.id)),
+      );
+    };
+    // Target mode may downscale further, so name by the actual width and drop duplicates.
+    const named = (smaller: OptimizeResult[], full: OptimizeResult) =>
+      [...smaller.reverse(), full]
+        .filter((r, i, a) => a.findIndex((x) => x.width === r.width) === i)
+        .map((r) => ({ ...r, file: new File([r.file], outputName(name, EXT[r.format], `${s.suffix}-${r.width}w`), { type: MIME[r.format] }) }));
+
+    const jpeg = mergeSettings(s, { format: 'jpeg' });
+    let variants: OptimizeResult[];
+    let fallback: OptimizeResult[] | undefined;
+    if (s.mode === 'target') {
+      // The full size may change format or shrink to fit, and both decide the other widths, so it goes first.
+      const full = await encodeFull(s);
+      const jpegSet = async () => {
+        const top = await encodeFull(jpeg, { width: full.width, height: full.height });
+        // A transparent image asked for as JPEG comes back as PNG/WebP: only a different format is a fallback.
+        return top.format === full.format ? undefined : named(await encodeSmaller(jpeg, top.format, top.width), top);
+      };
+      [variants, fallback] = await Promise.all([
+        encodeSmaller(s, full.format, full.width).then((r) => named(r, full)),
+        s.srcsetFallback && full.format !== 'jpeg' ? jpegSet() : undefined,
+      ]);
+    } else {
+      // The format is known from the pixels, so every width can start at once.
+      const formatFor = (x: Settings) => chooseFormat(x.format, x.opaqueFormat, resized.alpha, resized.fewColors);
+      const set = async (base: Settings, format: OutputFormat) => {
+        const [full, smaller] = await Promise.all([encodeFull(base), encodeSmaller(base, format, fullSize.img.width)]);
+        return named(smaller, full);
+      };
+      const main = formatFor(s);
+      const other = formatFor(jpeg);
+      [variants, fallback] = await Promise.all([set(s, main), s.srcsetFallback && main !== 'jpeg' && other !== main ? set(jpeg, other) : undefined]);
+    }
+    // The shared decode and resize count towards the full-size output, as they do in optimize().
+    variants[variants.length - 1].ms += resized.ms;
+    const source = (rs: OptimizeResult[]) => ({ mime: MIME[rs[0].format], candidates: rs.map((r) => ({ name: r.file.name, width: r.width, height: r.height })) });
+    const sources = fallback ? [source(variants), source(fallback)] : [source(variants)];
+    return { variants, fallback, html: (o) => srcsetHtml(sources, o) };
+  }
+
   const api: Optimizer = {
     optimize: (file, options, call = {}) => encode(file, options, call),
     async srcset(file, options, call = {}) {
-      const s = resolveSettings(options);
-      const name = call.name ?? (file instanceof File ? file.name : 'image');
-      const c: CallOptions = { ...call, name, probe: call.probe ?? (await probe(file)) };
-      const widths = s.srcset ?? SRCSET_WIDTHS;
-      const { res: resized } = await submit('resize', file, s, c, { widths });
-      const { inWidth, inHeight } = resized;
-      const fullSize = resized.sizes[resized.sizes.length - 1];
-
-      const encodeFull = (base: Settings, size?: ResizedSource['size']) => encode(file, base, c, { ...fullSize, inWidth, inHeight, size });
-      /**
-       * Every width below `full`, pinned to the full-size output's format (a downscaled flat logo would otherwise flip
-       * PNG → WebP). Largest first, so the longest encode doesn't start last.
-       */
-      const encodeSmaller = (base: Settings, format: OutputFormat, full: number) => {
-        const wanted = new Set(variantWidths(full, widths).slice(0, -1));
-        return Promise.all(
-          resized.sizes
-            .slice(0, -1)
-            .filter((r) => wanted.has(r.img.width))
-            .reverse()
-            .map((r) => encode(file, { ...base, format }, c, { ...r, inWidth, inHeight })),
-        );
+      // Its own signal, so one failed width also stops the others. (AbortSignal.any needs Safari 17.4.)
+      const ctl = new AbortController();
+      let resizeId: string | undefined;
+      const stop = () => {
+        if (resizeId) pool?.cancelQueuedAfter(resizeId);
+        ctl.abort();
       };
-      // Target mode may downscale further, so name by the actual width and drop duplicates.
-      const named = (smaller: OptimizeResult[], full: OptimizeResult) =>
-        [...smaller.reverse(), full]
-          .filter((r, i, a) => a.findIndex((x) => x.width === r.width) === i)
-          .map((r) => ({ ...r, file: new File([r.file], outputName(name, EXT[r.format], `${s.suffix}-${r.width}w`), { type: MIME[r.format] }) }));
-
-      const jpeg = mergeSettings(s, { format: 'jpeg' });
-      let variants: OptimizeResult[];
-      let fallback: OptimizeResult[] | undefined;
-      if (s.mode === 'target') {
-        // The full size may change format or shrink to fit, and both decide the other widths, so it goes first.
-        const full = await encodeFull(s);
-        const jpegSet = async () => {
-          const top = await encodeFull(jpeg, { width: full.width, height: full.height });
-          // A transparent image asked for as JPEG comes back as PNG/WebP: only a different format is a fallback.
-          return top.format === full.format ? undefined : named(await encodeSmaller(jpeg, top.format, top.width), top);
-        };
-        [variants, fallback] = await Promise.all([
-          encodeSmaller(s, full.format, full.width).then((r) => named(r, full)),
-          s.srcsetFallback && full.format !== 'jpeg' ? jpegSet() : undefined,
-        ]);
-      } else {
-        // The format is known from the pixels, so every width can start at once.
-        const formatFor = (x: Settings) => chooseFormat(x.format, x.opaqueFormat, resized.alpha, resized.fewColors);
-        const set = async (base: Settings, format: OutputFormat) => {
-          const [full, smaller] = await Promise.all([encodeFull(base), encodeSmaller(base, format, fullSize.img.width)]);
-          return named(smaller, full);
-        };
-        const main = formatFor(s);
-        const other = formatFor(jpeg);
-        [variants, fallback] = await Promise.all([set(s, main), s.srcsetFallback && main !== 'jpeg' && other !== main ? set(jpeg, other) : undefined]);
+      if (call.signal?.aborted) stop();
+      call.signal?.addEventListener('abort', stop, { once: true });
+      try {
+        return await exportSet(file, options, { ...call, signal: ctl.signal }, (id) => (resizeId = id));
+      } catch (e) {
+        stop();
+        throw e;
+      } finally {
+        call.signal?.removeEventListener('abort', stop);
+        if (resizeId) pool?.release(resizeId);
       }
-      const source = (rs: OptimizeResult[]) => ({ mime: MIME[rs[0].format], candidates: rs.map((r) => ({ name: r.file.name, width: r.width, height: r.height })) });
-      const sources = fallback ? [source(variants), source(fallback)] : [source(variants)];
-      return { variants, fallback, html: (o) => srcsetHtml(sources, o) };
     },
     async reference(file, options, call = {}) {
       const { res } = await submit('reference', file, options, call);

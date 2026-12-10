@@ -28,6 +28,8 @@ export interface ResizedSource extends Resized {
   inHeight: number;
   /** Shrink to this size first: a fallback must match a full-size output that target mode made smaller. */
   size?: { width: number; height: number };
+  /** No other job needs these pixels, so they can be moved to the worker instead of copied. */
+  last?: boolean;
 }
 
 export interface JobSuccess {
@@ -66,6 +68,7 @@ export interface ResizeSuccess {
   /** Of the full-size output, for `chooseFormat`. */
   alpha: boolean;
   fewColors: boolean;
+  ms: number;
 }
 
 export interface JobFailure {

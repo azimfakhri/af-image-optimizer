@@ -178,8 +178,8 @@ async function render(bitmap: ImageBitmap, plans: Plan[]): Promise<Resized[]> {
 
 async function prepare(job: JobRequest): Promise<Prepared> {
   if (job.source) {
-    const { img, size, ...rest } = job.source;
-    return { ...rest, img: size ? await lanczos(img, size.width, size.height) : img };
+    const { img, size, inWidth, inHeight, notes } = job.source;
+    return { inWidth, inHeight, notes, img: size ? await lanczos(img, size.width, size.height) : img };
   }
   const bitmap = await open(job);
   const { width: inWidth, height: inHeight } = bitmap;
@@ -189,6 +189,7 @@ async function prepare(job: JobRequest): Promise<Prepared> {
 
 /** Responsive export: one decode for every width. The pool then encodes the widths side by side. */
 async function resizeAll(job: JobRequest): Promise<ResizeSuccess> {
+  const t0 = performance.now();
   const s = job.settings;
   const bitmap = await open(job);
   const { width: inWidth, height: inHeight } = bitmap;
@@ -200,7 +201,8 @@ async function resizeAll(job: JobRequest): Promise<ResizeSuccess> {
   const sizes = await render(bitmap, [...smaller, full]);
   const { data } = sizes[sizes.length - 1].img;
   const alpha = hasTransparency(data);
-  return { id: job.id, ok: true, kind: 'resize', inWidth, inHeight, sizes, alpha, fewColors: alpha && countColorsUpTo(data, 256) <= 256 };
+  const fewColors = alpha && countColorsUpTo(data, 256) <= 256;
+  return { id: job.id, ok: true, kind: 'resize', inWidth, inHeight, sizes, alpha, fewColors, ms: Math.round(performance.now() - t0) };
 }
 
 async function run(job: JobRequest): Promise<JobSuccess> {

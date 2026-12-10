@@ -11,6 +11,8 @@ interface Slot {
 interface Pending {
   job: JobRequest;
   cost: number;
+  /** The 'resize' job whose pixels this one encodes. */
+  after?: string;
   resolve: (r: JobResponse) => void;
 }
 
@@ -69,6 +71,8 @@ export class Pool {
   private slots: Slot[] = [];
   private queue: Pending[] = [];
   private running = new Map<string, Running>();
+  /** Finished 'resize' jobs whose pixels are still in memory, so they count towards the budget until released. */
+  private held = new Map<string, { mp: number; followed: boolean }>();
   private size: number;
   private budget: number;
   private factory: WorkerFactory;
@@ -81,12 +85,25 @@ export class Pool {
     this.factory = opts.workerFactory ?? (url ? () => startWorker(url) : defaultWorkerFactory);
   }
 
-  /** `cost` is the job's decoded size in megapixels (estimate). */
-  run(job: JobRequest, cost = 12): Promise<JobResponse> {
+  /**
+   * `cost` is the job's decoded size in megapixels (estimate). `after` is the id of the 'resize' job whose pixels this
+   * one encodes: it goes ahead of jobs that would decode another image, so started images finish first.
+   */
+  run(job: JobRequest, cost = 12, after?: string): Promise<JobResponse> {
     return new Promise((resolve) => {
-      this.queue.push({ job, cost, resolve });
+      const entry = { job, cost, after, resolve };
+      const firstDecode = after ? this.queue.findIndex((p) => !p.after) : -1;
+      if (firstDecode >= 0) this.queue.splice(firstDecode, 0, entry);
+      else this.queue.push(entry);
+      const held = after && this.held.get(after);
+      if (held) held.followed = true;
       this.pump();
     });
+  }
+
+  /** The caller has dropped the pixels a 'resize' job returned. Must be called for every one that succeeds. */
+  release(id: string): void {
+    if (this.held.delete(id)) this.pump();
   }
 
   /** Drop a queued job or kill the worker running it. Resolves its promise with a cancellation failure. */
@@ -106,6 +123,13 @@ export class Pool {
     }
   }
 
+  /** Drop the queued encodes of a 'resize' job. Before cancelling its running ones, or each would free a worker for the next. */
+  cancelQueuedAfter(id: string): void {
+    const dropped = this.queue.filter((p) => p.after === id);
+    this.queue = this.queue.filter((p) => p.after !== id);
+    for (const p of dropped) p.resolve({ id: p.job.id, ok: false, error: 'cancelled' });
+  }
+
   cancelAll(): void {
     for (const p of this.queue.splice(0)) p.resolve({ id: p.job.id, ok: false, error: 'cancelled' });
     for (const id of [...this.running.keys()]) this.cancel(id);
@@ -115,6 +139,7 @@ export class Pool {
     this.cancelAll();
     for (const s of this.slots) s.worker.terminate();
     this.slots = [];
+    this.held.clear();
   }
 
   /**
@@ -150,6 +175,9 @@ export class Pool {
       if (!data.ok && data.fatal) this.retire(slot);
       if (r) {
         this.running.delete(data.id);
+        if (data.ok && data.kind === 'resize') {
+          this.held.set(data.id, { mp: data.sizes.reduce((n, { img }) => n + (img.width * img.height) / 1e6, 0), followed: false });
+        }
         r.resolve(data);
       }
       this.pump();
@@ -168,10 +196,20 @@ export class Pool {
     return n;
   }
 
+  private fits(next: Pending): boolean {
+    const load = this.inFlightCost() + next.cost;
+    // Its pixels are already held, so waiting for other held pixels could wait forever.
+    if (next.after) return this.running.size === 0 || load <= this.budget;
+    const held = [...this.held.values()];
+    // A 'resize' job has just finished and its encodes are about to be queued: they go first.
+    if (held.some((h) => !h.followed)) return false;
+    return (this.running.size === 0 && held.length === 0) || load + held.reduce((n, h) => n + h.mp, 0) <= this.budget;
+  }
+
   private pump(): void {
     while (this.queue.length) {
       const next = this.queue[0];
-      if (this.running.size > 0 && this.inFlightCost() + next.cost > this.budget) return;
+      if (!this.fits(next)) return;
       let slot = this.slots.find((s) => s.jobId === null);
       // One start at a time: WebKit lets workers started together skip the service worker, which breaks offline use.
       if (!slot && this.slots.some((s) => !s.started)) return;
@@ -184,7 +222,16 @@ export class Pool {
       this.queue.shift();
       slot.jobId = next.job.id;
       this.running.set(next.job.id, { slot, cost: next.cost, resolve: next.resolve });
-      slot.worker.postMessage(next.job);
+      try {
+        // Pixels nobody else needs are moved, not copied.
+        const { source } = next.job;
+        slot.worker.postMessage(next.job, source?.last ? [source.img.data.buffer] : []);
+      } catch {
+        // Copying pixels can run out of memory. The job must still settle, and its worker is fine.
+        slot.jobId = null;
+        this.running.delete(next.job.id);
+        next.resolve({ id: next.job.id, ok: false, error: OUT_OF_MEMORY });
+      }
     }
   }
 }

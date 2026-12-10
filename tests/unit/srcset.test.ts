@@ -62,9 +62,10 @@ describe('srcsetHtml', () => {
 
 /**
  * Fake encoder worker: a 3000×2000 source; Auto → WebP. `transparent` makes JPEG → PNG. `shrinkTo` is the width target
- * mode has to shrink the full size to. Every job it's given goes in `jobs`; `hold` leaves encodes unanswered.
+ * mode has to shrink the full size to. Every job it's given goes in `jobs`; `hold` leaves encodes unanswered, except
+ * one of `failWidth`, which fails.
  */
-function fakeWorker({ transparent = false, shrinkTo = Infinity, hold = false } = {}, jobs: JobRequest[] = []) {
+function fakeWorker({ transparent = false, shrinkTo = Infinity, hold = false, failWidth = 0 } = {}, jobs: JobRequest[] = []) {
   const px = (width: number, height: number) => ({ img: { width, height, data: new Uint8ClampedArray(4) } as unknown as ImageData, notes: [] });
   return class {
     onmessage: ((e: MessageEvent) => void) | null = null;
@@ -80,10 +81,14 @@ function fakeWorker({ transparent = false, shrinkTo = Infinity, hold = false } =
         const width = Math.min(s.maxWidth ?? 3000, 3000);
         const height = s.fit === 'cover' && s.maxHeight ? s.maxHeight : Math.round((width * 2) / 3);
         const sizes = variantWidths(width, job.widths).map((w) => px(w, Math.round((w * height) / width)));
-        res = { id: job.id, ok: true, kind: 'resize', inWidth: 3000, inHeight: 2000, sizes, alpha: transparent, fewColors: transparent };
+        res = { id: job.id, ok: true, kind: 'resize', inWidth: 3000, inHeight: 2000, sizes, alpha: transparent, fewColors: transparent, ms: 3000 };
       } else {
-        if (hold) return;
         const { img, size } = job.source!;
+        if (img.width === failWidth) {
+          queueMicrotask(() => this.onmessage?.({ data: { id: job.id, ok: false, error: 'out of memory' } } as MessageEvent));
+          return;
+        }
+        if (hold) return;
         const from = size ?? img;
         const width = Math.min(from.width, shrinkTo);
         const height = Math.round((from.height * width) / from.width);
@@ -148,5 +153,42 @@ describe('optimizer.srcset', () => {
     const started = jobs.length;
     await new Promise((done) => setTimeout(done, 10));
     expect(jobs).toHaveLength(started);
+  });
+  it('finishes one image before starting the next, so pixels do not pile up', async () => {
+    const jobs: JobRequest[] = [];
+    const W = fakeWorker({}, jobs);
+    const o = createOptimizer({ concurrency: 1, workerFactory: () => new W() as unknown as Worker });
+    await Promise.all([1, 2, 3].map(() => o.srcset(file, { maxWidth: 1600, srcset: [600, 1200] }, { probe: info })));
+    expect(jobs.map((j) => (j.source ? 'e' : 'R')).join('')).toBe('ReeeReeeReee');
+  });
+  it('holds the budget for resized pixels until they are encoded', async () => {
+    const jobs: JobRequest[] = [];
+    const W = fakeWorker({ hold: true }, jobs);
+    // 6 MP sources and outputs: one image's source fits in the budget, but not next to another image's pixels.
+    const o = createOptimizer({ concurrency: 8, budgetMP: 10, workerFactory: () => new W() as unknown as Worker });
+    for (let n = 0; n < 4; n++) o.srcset(file, { maxWidth: undefined, srcset: [600] }, { probe: info }).catch(() => {});
+    await new Promise((done) => setTimeout(done, 30));
+    expect(jobs.filter((j) => !j.source)).toHaveLength(1);
+    o.dispose();
+  });
+  it('stops the other widths when one fails', async () => {
+    const jobs: JobRequest[] = [];
+    const W = fakeWorker({ hold: true, failWidth: 1600 }, jobs);
+    let stopped = 0;
+    class Counted extends W {
+      terminate() {
+        stopped++;
+      }
+    }
+    const o = createOptimizer({ concurrency: 2, workerFactory: () => new Counted() as unknown as Worker });
+    await expect(o.srcset(file, { maxWidth: 1600, srcset: [300, 600, 900, 1200], srcsetFallback: true }, { probe: info })).rejects.toMatchObject({ code: 'memory' });
+    await new Promise((done) => setTimeout(done, 30));
+    const started = jobs.filter((j) => j.source).length;
+    expect(started).toBeLessThanOrEqual(3);
+    expect(stopped).toBeGreaterThan(0);
+  });
+  it('counts the shared decode and resize in the full-size result', async () => {
+    const r = await make().srcset(file, { maxWidth: 1600, srcset: [600] }, { probe: info });
+    expect(r.variants.map((v) => v.ms)).toEqual([1, 3001]);
   });
 });
