@@ -14,7 +14,7 @@
 
 **[Try it →](https://af-image-optimizer.vercel.app)** · Examples: [web component](https://af-image-optimizer.vercel.app/examples/web-component) · [input enhancer](https://af-image-optimizer.vercel.app/examples/enhance) · [iframe embed](https://af-image-optimizer.vercel.app/examples/iframe)
 
-Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF), whole folders, or paste from the clipboard. You get files that are typically **85–98% smaller with no visible quality loss**: a 4.2 MB 24-megapixel camera JPEG becomes a 110 KB WebP at SSIM 0.98.
+Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC), whole folders, or paste from the clipboard. You get files that are typically **85–98% smaller with no visible quality loss**: a 4.2 MB 24-megapixel camera JPEG becomes a 110 KB WebP at SSIM 0.98.
 
 ## Why another image compressor?
 
@@ -44,13 +44,15 @@ Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF), whole folders, or paste from th
 
 All the work happens on the **user's device**, inside their browser:
 
-1. **Decode** with the browser's built-in decoder. EXIF orientation is applied and colours are converted to sRGB.
+1. **Decode** with the browser's built-in decoder (libheif for HEIC where the browser can't). EXIF orientation is applied. The browser is asked to convert colours to sRGB; accuracy for wide-gamut photos isn't verified yet ([#26](https://github.com/azimfakhri/af-image-optimizer/issues/26)).
 2. **Resize** to the preset size with Lanczos3 (WebAssembly). Images are never upscaled; fixed-ratio presets are centre-cropped.
 3. **Encode** with MozJPEG, libwebp (method 6), libavif (AVIF, opt-in) or oxipng, all compiled to WebAssembly and running in a pool of Web Workers so the page stays responsive.
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
 5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match; JPEG, PNG and WebP, not AVIF). Only image data and colour information stay: EXIF, XMP, C2PA, embedded previews and anything after the end of the image are dropped.
 
-The server's only job is to serve static files once: about 1.5 MB of JS and WASM, cached afterwards. Hosting costs stay the same no matter how many images people process, and the page keeps working if the connection drops after it has loaded.
+The server's only job is to serve static files: about 1.5 MB of JS and WASM uncompressed, cached afterwards. Codecs download when first needed, so a WebP-only session fetches about 250 KB over the network, and AVIF (3.4 MB) and the HEIC decoder (2 MB) load only if used. Hosting costs stay the same no matter how many images people process.
+
+It isn't fully offline yet ([#3](https://github.com/azimfakhri/af-image-optimizer/issues/3)): if the connection drops, an open page keeps working only with codecs it has already downloaded.
 
 | Resource | Used for |
 |---|---|
@@ -287,7 +289,7 @@ Netlify, Cloudflare Pages and GitHub Pages also work: build with `npm run build`
 
 ## Verify the privacy claim
 1. Open DevTools → Network and process some images. The only requests are the app's own JS/WASM files; image data stays in `blob:` URLs.
-2. Or load the page, switch off your network, and keep using it.
+2. Or process one image, switch off your network, and process another in the same format. It still works. A reload, or a format whose codec hasn't downloaded yet, fails until you're back online ([#3](https://github.com/azimfakhri/af-image-optimizer/issues/3)).
 
 ## Roadmap
 Everything below keeps the same rule: image data never leaves your device. Suggestions and votes are welcome in [issues](https://github.com/azimfakhri/af-image-optimizer/issues).
@@ -295,20 +297,20 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 **Next**
 - Installable app (PWA) that works offline ([#3](https://github.com/azimfakhri/af-image-optimizer/issues/3))
 - Faster responsive export: decode and crop each image once for all widths ([#10](https://github.com/azimfakhri/af-image-optimizer/issues/10))
-- Crop and focal point: drag a crop box or pick the part of the image to keep
-- Blurred placeholders (LQIP) in the generated `<img srcset>` / `<picture>` HTML
-- Saved custom presets, with JSON export/import
+- Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/af-image-optimizer/issues/23))
+- Blurred placeholders (LQIP) in the generated `<img srcset>` / `<picture>` HTML ([#24](https://github.com/azimfakhri/af-image-optimizer/issues/24))
+- Saved custom presets, with JSON export/import ([#25](https://github.com/azimfakhri/af-image-optimizer/issues/25))
 
 **Ideas**
-- Correct colour for wide-gamut photos (Display P3, Adobe RGB → sRGB)
-- Option to keep copyright and artist metadata (never location)
-- More encoder options: progressive JPEG, full-colour chroma for text and graphics, lossless WebP for screenshots
-- Rename patterns, e.g. `{name}-{w}x{h}`
-- Batch report: total saved, CSV/JSON export
-- Command-line tool for build pipelines
-- React and Vue wrappers
-- Basic edits: rotate, flip, watermark
-- Accessibility audit
+- Correct colour for wide-gamut photos (Display P3, Adobe RGB → sRGB) ([#26](https://github.com/azimfakhri/af-image-optimizer/issues/26))
+- Option to keep copyright and artist metadata (never location) ([#27](https://github.com/azimfakhri/af-image-optimizer/issues/27))
+- More encoder options: progressive JPEG, full-colour chroma for text and graphics, lossless WebP for screenshots ([#28](https://github.com/azimfakhri/af-image-optimizer/issues/28))
+- Rename patterns, e.g. `{name}-{w}x{h}` ([#29](https://github.com/azimfakhri/af-image-optimizer/issues/29))
+- Batch report: total saved, CSV/JSON export ([#30](https://github.com/azimfakhri/af-image-optimizer/issues/30))
+- Command-line tool for build pipelines ([#31](https://github.com/azimfakhri/af-image-optimizer/issues/31))
+- React and Vue wrappers ([#32](https://github.com/azimfakhri/af-image-optimizer/issues/32))
+- Basic edits: rotate, flip, watermark ([#33](https://github.com/azimfakhri/af-image-optimizer/issues/33))
+- Accessibility audit ([#34](https://github.com/azimfakhri/af-image-optimizer/issues/34))
 
 ## Develop
 ```sh
