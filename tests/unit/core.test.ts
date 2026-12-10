@@ -242,6 +242,18 @@ describe('optimizer errors', () => {
     await expect(p).rejects.toMatchObject({ code: 'cancelled' });
     expect(FakeWorker.all).toHaveLength(0);
   });
+  it('rejects numeric settings out of range', () => {
+    for (const bad of [{ quality: 0 }, { quality: 101 }, { quality: NaN }, { maxWidth: -5 }, { maxHeight: 0 }, { targetKB: -1 }, { targetKB: Infinity }, { ssimTarget: 2 }]) {
+      expect(() => resolveSettings(bad)).toThrow(TypeError);
+    }
+    expect(resolveSettings({ quality: 1, maxWidth: 1, targetKB: 1, ssimTarget: 1 })).toMatchObject({ quality: 1 });
+    expect(resolveSettings({ maxWidth: undefined }).maxWidth).toBeUndefined();
+  });
+  it('runs jobs with a concurrency below one', () => {
+    FakeWorker.all = [];
+    new Pool({ concurrency: 0, workerFactory: () => new FakeWorker() as unknown as Worker }).run(job('a'));
+    expect(busy()).toEqual(['a']);
+  });
   it('limits the number of srcset widths', () => {
     expect(() => resolveSettings({ srcset: Array.from({ length: 13 }, (_, i) => 100 + i) })).toThrow(/at most 12/);
     expect(resolveSettings({ srcset: Array.from({ length: 12 }, (_, i) => 100 + i) }).srcset).toHaveLength(12);

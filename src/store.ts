@@ -124,6 +124,8 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   }, [items]);
   /** AbortController of each item's latest run; superseded runs are aborted and their results dropped. */
   const runs = useRef(new Map<string, AbortController>());
+  /** Items still being probed. Cancelling or removing one drops it from here, so it doesn't start after its probe. */
+  const detecting = useRef(new Set<string>());
 
   const process = useCallback(async (it: Runnable) => {
     if (!it.probe) return;
@@ -187,14 +189,21 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         fresh.push({ id: `f${++seq}`, file: p.file, relativePath: p.relativePath, outName, status: 'detecting' });
       }
       if (skipped) setNotice(`${skipped} non-image file${skipped > 1 ? 's' : ''} skipped.`);
+      for (const it of fresh) detecting.current.add(it.id);
       dispatch({ type: 'add', items: fresh });
       await Promise.all(
         fresh.map(async (it) => {
           try {
             const info = await probe(it.file);
+            // Cancelled meanwhile: keep the probe, so Retry works, but don't start.
+            if (!detecting.current.delete(it.id)) {
+              dispatch({ type: 'patch', id: it.id, patch: { probe: info, inputFormat: info.format } });
+              return;
+            }
             dispatch({ type: 'patch', id: it.id, patch: { status: 'queued', probe: info, inputFormat: info.format } });
             await process({ ...it, probe: info });
           } catch (e) {
+            detecting.current.delete(it.id);
             dispatch({ type: 'patch', id: it.id, patch: { status: 'rejected', error: e instanceof Error ? e.message : String(e) } });
           }
         }),
@@ -218,7 +227,15 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     return () => clearTimeout(t);
   }, [settings, process]);
 
-  useEffect(() => () => optimizer.current?.dispose(), []);
+  // Unmounting (a web component removed from the page or remounted) must also release the outputs held by blob URLs.
+  useEffect(
+    () => () => {
+      optimizer.current?.dispose();
+      detecting.current.clear();
+      for (const it of itemsRef.current) revoke(it);
+    },
+    [],
+  );
 
   const selectPreset = useCallback((id: string) => {
     setPresetId(id);
@@ -251,6 +268,8 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   );
 
   const cancelAll = useCallback(() => {
+    for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: 'Cancelled.' } });
+    detecting.current.clear();
     for (const it of itemsRef.current) {
       if (it.status === 'queued' || it.status === 'processing') {
         runs.current.get(it.id)?.abort();
@@ -263,6 +282,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const remove = useCallback((id: string) => {
     const it = itemsRef.current.find((x) => x.id === id);
     if (it) reserved.current.delete(nameKey(it));
+    detecting.current.delete(id);
     runs.current.get(id)?.abort();
     runs.current.delete(id);
     dispatch({ type: 'remove', id });
@@ -272,6 +292,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     for (const c of runs.current.values()) c.abort();
     runs.current.clear();
     reserved.current.clear();
+    detecting.current.clear();
     dispatch({ type: 'clear' });
     setNotice(null);
   }, []);

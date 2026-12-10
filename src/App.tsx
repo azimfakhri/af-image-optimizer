@@ -25,9 +25,16 @@ export interface AppProps {
    * the user settled on for the srcset HTML.
    */
   onUse?: (items: Item[], sizes: string) => void;
+  /** Who receives the files from `onUse`, for the privacy note. Default "this site". */
+  useTarget?: string;
 }
 
 const wideScreen = typeof matchMedia === 'undefined' || matchMedia('(min-width: 640px)').matches;
+
+function confirmReplace(names: string[]): boolean {
+  const shown = names.slice(0, 5).join(', ') + (names.length > 5 ? `, and ${names.length - 5} more` : '');
+  return window.confirm(`${names.length} file${names.length === 1 ? '' : 's'} already in this folder will be replaced, including any originals with the same name: ${shown}. Replace?`);
+}
 
 function summarize(s: Settings): string {
   const size = s.maxWidth && s.maxHeight ? `${s.maxWidth}×${s.maxHeight}${s.fit === 'cover' ? ' crop' : ''}` : s.maxWidth ? `${s.maxWidth} px wide` : s.maxHeight ? `${s.maxHeight} px tall` : 'original size';
@@ -40,7 +47,12 @@ function summarize(s: Settings): string {
   return `${size}${crop} · ${fmt} · ${q}${s.srcset ? ` · srcset ${s.srcset.join('/')}${s.srcsetFallback ? ' + JPEG' : ''}` : ''}`;
 }
 
-export default function App({ initialPreset, settings, initialSizes, embedded, onUse }: AppProps) {
+/** "Never uploaded" isn't ours to promise once the files are handed to the embedding site. */
+function privacyNote(handsOff: boolean, target = 'this site'): string {
+  return handsOff ? `Processed on your device. When you click Use, the images go to ${target}.` : 'Processed on your device. Your images are never uploaded.';
+}
+
+export default function App({ initialPreset, settings, initialSizes, embedded, onUse, useTarget }: AppProps) {
   const o = useOptimizer(initialPreset, settings);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
@@ -60,6 +72,8 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     setBusyAction('Zipping…');
     try {
       download(await buildZip(outputs()), 'optimized-images.zip');
+    } catch (e) {
+      o.setNotice(`Couldn't create the ZIP: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusyAction(null);
     }
@@ -69,7 +83,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     setBusyAction('Saving…');
     try {
       const files = outputs();
-      const n = await saveToFolder(files, (k) => setBusyAction(`Saving ${k}/${files.length}…`));
+      const n = await saveToFolder(files, (k) => setBusyAction(`Saving ${k}/${files.length}…`), confirmReplace);
       if (n !== null) o.setNotice(`Saved ${n} file${n === 1 ? '' : 's'} to the chosen folder.`);
     } catch (e) {
       o.setNotice(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
@@ -96,7 +110,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
         </details>
       </section>
 
-      <DropZone onFiles={o.addFiles} compact={o.items.length > 0} />
+      <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} />
 
       {o.notice && (
         <p role="status" className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-sm">
@@ -137,7 +151,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
                 </button>
               )}
               {onUse ? (
-                <button type="button" className="btn-primary" disabled={!done.length || working} onClick={() => onUse(done, sizes)}>
+                <button type="button" className="btn-primary" title={`Sends the images to ${useTarget ?? 'this site'}`} disabled={!done.length || working} onClick={() => onUse(done, sizes)}>
                   Use {done.length} image{done.length === 1 ? '' : 's'}
                 </button>
               ) : (

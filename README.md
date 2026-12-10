@@ -277,7 +277,7 @@ Live examples: [web component](https://af-image-optimizer.vercel.app/examples/we
 It's a static site, so any static host works. The public instance runs at https://af-image-optimizer.vercel.app.
 
 **Vercel (self-host):** import the GitHub repo at vercel.com/new. Settings are picked up from `vercel.json` (framework Vite, `npm run build`, output `dist`). No environment variables are needed. `vercel.json` also sets:
-- A strict Content-Security-Policy with `connect-src 'self'`, so the browser itself blocks any attempt to send data elsewhere.
+- A strict Content-Security-Policy with `connect-src 'self'`, so the browser itself blocks the app's own pages from sending data to other origins. In an embed or web component, clicking Use hands the files to the embedding site, which decides what happens next (the Use button and privacy note say so).
 - `frame-ancestors 'self'` everywhere except `/embed`, which may be framed by any site.
 - Long-term caching for hashed `/assets/*`.
 

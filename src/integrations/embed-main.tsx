@@ -22,7 +22,16 @@ if (theme === 'light' || theme === 'dark') document.documentElement.dataset.them
 const { settings, errors } = settingsFromParams((n) => params.get(n));
 for (const e of errors) console.warn(`image optimizer embed: ignored ${e}`);
 
-const canPost = window.parent !== window && !!origin && /^https?:\/\/[^/]+$/.test(origin);
+/** The `origin` parameter as a real origin, or null. A bad value would otherwise throw in postMessage. */
+function parentOrigin(value: string | null): string | null {
+  if (window.parent === window || !value || !/^https?:\/\/[^/]+$/.test(value)) return null;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
+const target = parentOrigin(origin);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -31,8 +40,10 @@ createRoot(document.getElementById('root')!).render(
       settings={settings}
       initialSizes={params.get('srcset-sizes') ?? undefined}
       embedded
+      // Safe to display: postMessage only delivers if the parent really has this origin.
+      useTarget={target ? new URL(target).host : undefined}
       onUse={
-        canPost
+        target
           ? (items, sizes) =>
               window.parent.postMessage(
                 {
@@ -50,7 +61,7 @@ createRoot(document.getElementById('root')!).render(
                     ...(it.result!.variants && { variants: it.result!.variants.map((f) => f.name), html: it.result!.html!(sizes, true) }),
                   })),
                 },
-                origin!,
+                target,
               )
           : undefined
       }

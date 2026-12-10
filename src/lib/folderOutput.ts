@@ -11,11 +11,29 @@ export function canSaveToFolder(): boolean {
   return typeof window !== 'undefined' && typeof (window as PickerWindow).showDirectoryPicker === 'function';
 }
 
+/** Whether the folder already has this file. Looks without creating anything. */
+async function exists(root: DirHandle, parts: string[], name: string): Promise<boolean> {
+  try {
+    let dir = root;
+    for (const part of parts) dir = await dir.getDirectoryHandle(part);
+    await dir.getFileHandle(name);
+    return true;
+  } catch (e) {
+    if ((e as DOMException).name === 'NotFoundError' || (e as DOMException).name === 'TypeMismatchError') return false;
+    throw e;
+  }
+}
+
 /**
  * Write files into a user-chosen folder, recreating sub-folders (Chromium only).
- * Returns the number written, or null if the user cancelled the picker.
+ * Existing files (which may be the originals) are only replaced if `confirmReplace` agrees.
+ * Returns the number written, or null if the user cancelled the picker or declined to replace.
  */
-export async function saveToFolder(files: { path: string; blob: Blob }[], onProgress?: (done: number) => void): Promise<number | null> {
+export async function saveToFolder(
+  files: { path: string; blob: Blob }[],
+  onProgress?: (done: number) => void,
+  confirmReplace: (paths: string[]) => boolean = () => false,
+): Promise<number | null> {
   let root: DirHandle;
   try {
     root = await (window as PickerWindow).showDirectoryPicker!({ mode: 'readwrite', id: 'optimized' });
@@ -24,12 +42,19 @@ export async function saveToFolder(files: { path: string; blob: Blob }[], onProg
     throw e;
   }
   const taken = new Set<string>();
+  const planned = files.map((f) => {
+    const parts = uniquePath(f.path, taken)
+      .split('/')
+      .filter((p) => p && p !== '.' && p !== '..');
+    return { blob: f.blob, parts, name: parts.pop()! };
+  });
+  const existing: string[] = [];
+  for (const p of planned) if (await exists(root, p.parts, p.name)) existing.push([...p.parts, p.name].join('/'));
+  if (existing.length && !confirmReplace(existing)) return null;
+
   const dirs = new Map<string, DirHandle>([['', root]]);
   let done = 0;
-  for (const f of files) {
-    const path = uniquePath(f.path, taken);
-    const parts = path.split('/').filter((p) => p && p !== '.' && p !== '..');
-    const name = parts.pop()!;
+  for (const { blob, parts, name } of planned) {
     let dirKey = '';
     let dir = root;
     for (const part of parts) {
@@ -43,9 +68,11 @@ export async function saveToFolder(files: { path: string; blob: Blob }[], onProg
     }
     const handle = await dir.getFileHandle(name, { create: true });
     const w = await handle.createWritable();
-    await w.write(f.blob);
+    await w.write(blob);
     await w.close();
-    onProgress?.(++done);
+    // Not `onProgress?.(++done)`: without a callback, the arguments aren't evaluated and nothing is counted.
+    done++;
+    onProgress?.(done);
   }
   return done;
 }

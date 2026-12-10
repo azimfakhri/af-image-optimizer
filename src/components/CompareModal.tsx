@@ -54,17 +54,26 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.id, refKey]);
 
-  // Debounced live re-encode.
-  const first = useRef(true);
+  // Debounced live re-encode, only when the slider differs from what was last applied.
+  const applied = useRef(quality);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    const t = setTimeout(() => onQuality(quality), 300);
+    if (quality === applied.current) return;
+    const t = setTimeout(() => {
+      applied.current = quality;
+      onQuality(quality);
+    }, 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quality]);
+
+  // After "Reset to preset", show the quality the preset settled on, without treating that as a new choice.
+  const resetting = useRef(false);
+  useEffect(() => {
+    if (!resetting.current || item.status !== 'done' || item.override !== undefined) return;
+    resetting.current = false;
+    applied.current = r?.quality ?? defaultQuality;
+    setQuality(applied.current);
+  }, [item.status, item.override, r, defaultQuality]);
 
   const w = r?.width ?? 0;
   const h = r?.height ?? 0;
@@ -140,7 +149,14 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
             <span className="text-muted">PNG is lossless; no quality setting.</span>
           )}
           {item.override !== undefined && (
-            <button type="button" className="btn" onClick={() => onQuality(undefined)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                resetting.current = true;
+                onQuality(undefined);
+              }}
+            >
               Reset to preset
             </button>
           )}
