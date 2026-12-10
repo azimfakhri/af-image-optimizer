@@ -32,7 +32,7 @@ See [AGENTS.md](AGENTS.md) for the layout and the design rules. The short versio
 - Keep the main bundle small; lazy-load anything heavy (e.g. a HEIC decoder).
 
 ## Releasing
-1. Open a PR that bumps `version` in `package.json` and `package-lock.json`, and updates the pinned CDN snippets in the README: the version, plus the `integrity` hash from `openssl dgst -sha384 -binary dist-lib/element.js | openssl base64 -A` after `npm run build:lib`.
+1. Open a PR that bumps `version` in `package.json` and `package-lock.json`, and updates the pinned CDN snippets in the README: the version, plus the `integrity` hash from `openssl dgst -sha384 -binary dist-lib/element.js | openssl base64 -A` after `npm run build:lib`. Name the branch `release/<version>`: CI then checks the snippet against its own build, and the Release workflow checks it again before publishing.
 2. After it merges, tag that commit on `main` and push the tag: `git tag -a v1.2.3 -m v1.2.3 && git push origin v1.2.3`.
 3. The Release workflow checks the tag, publishes to npm with provenance and creates the GitHub Release. Edit the generated notes to call out behaviour changes.
 

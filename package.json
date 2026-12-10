@@ -1,6 +1,6 @@
 {
   "name": "af-image-optimizer",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Private, in-browser image optimizer: batch-compress JPG/PNG/WebP/HEIC to JPEG/WebP/AVIF with smart quality (SSIM) and target-size modes, plus responsive srcset export. Library, web component, input enhancer and iframe embed.",
   "license": "MIT AND LGPL-3.0",
   "type": "module",
