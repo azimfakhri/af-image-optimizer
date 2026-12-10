@@ -1,4 +1,5 @@
 import { createOptimizer, OptimizeError, type OptimizeOptions, type OptimizeResult, type Optimizer, type PoolOptions } from '../core';
+import { isAcceptedImage } from '../lib/folderInput';
 
 export interface EnhanceOptions extends OptimizeOptions {
   /** Pool settings (concurrency, memory budget, self-hosted worker URL). */
@@ -17,7 +18,6 @@ export interface Enhanced {
   dispose(): void;
 }
 
-const IMAGE = /^image\/(jpeg|pjpeg|png|webp|avif)$|\.(jpe?g|jfif|jpe|pjpe?g|pjp|png|webp|avif)$/i;
 const ours = new WeakSet<Event>();
 
 /**
@@ -42,7 +42,7 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     pending = true;
     input.setAttribute('data-optimizing', '');
     let done = 0;
-    const images = files.filter((f) => IMAGE.test(f.type) || IMAGE.test(f.name));
+    const images = files.filter(isAcceptedImage);
     onProgress?.(0, images.length);
     const results: (OptimizeResult | OptimizeError)[] = [];
     const out = await Promise.all(
@@ -76,7 +76,7 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     onDone?.(results);
   }
 
-  const hasImages = () => Array.from(input.files ?? []).some((f) => IMAGE.test(f.type) || IMAGE.test(f.name));
+  const hasImages = () => Array.from(input.files ?? []).some(isAcceptedImage);
   // Capture-phase listeners on the target run before the page's own listeners.
   // Hide the native `input` event too, so the page never sees the unoptimised files.
   const onInput = (e: Event) => {

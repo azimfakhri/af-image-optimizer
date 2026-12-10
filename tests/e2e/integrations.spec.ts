@@ -13,6 +13,16 @@ test('enhance(): the form only ever sees the optimized file', async ({ page }) =
   await expect(page.locator('#log')).toContainText('Submitted 1 file(s).');
 });
 
+test('enhance(): HEIC files are converted too', async ({ page }) => {
+  await page.goto('/examples/enhance.html');
+  await page.locator('#photos').setInputFiles(fixture('landscape.heic'));
+  await expect(page.locator('#status')).toHaveText('Ready');
+  const [, name, bytes, type] = (await page.locator('#log').textContent())!.trim().match(/^(\S+)\s+(\d+) B\s+(\S+)$/)!;
+  expect(name).toBe('landscape.jpg');
+  expect(type).toBe('image/jpeg');
+  expect(Number(bytes)).toBeLessThanOrEqual(100 * 1024);
+});
+
 test('<image-optimizer> web component emits optimized files', async ({ page }) => {
   await page.goto('/examples/web-component.html');
   // Playwright locators pierce the shadow root.
