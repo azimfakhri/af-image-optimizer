@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Image Optimizer",
-  "short_name": "Optimizer",
+  "name": "AF Image Optimizer",
+  "short_name": "AF Optimizer",
   "description": "Compress images on your device. Nothing is uploaded.",
   "start_url": "/",
   "scope": "/",

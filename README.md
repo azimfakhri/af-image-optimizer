@@ -2,7 +2,7 @@
   <img src="docs/logo.jpeg" alt="af-image-optimizer logo" width="320">
 </p>
 
-# Image Optimizer
+# AF Image Optimizer
 
 **Compress images 90%+ in the browser. Nothing is uploaded. Drop it into any app.**
 
@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 <p align="center">
-  <a href="https://af-image-optimizer.vercel.app"><img src="docs/demo.gif" alt="Dropping photos into Image Optimizer: a 4.2 MB camera JPEG becomes a 110 KB WebP, then a before/after slider shows no visible difference" width="800"></a>
+  <a href="https://af-image-optimizer.vercel.app"><img src="docs/demo.gif" alt="Dropping photos into AF Image Optimizer: a 4.2 MB camera JPEG becomes a 110 KB WebP, then a before/after slider shows no visible difference" width="800"></a>
 </p>
 
 **[Try it →](https://af-image-optimizer.vercel.app)** · Examples: [web component](https://af-image-optimizer.vercel.app/examples/web-component) · [input enhancer](https://af-image-optimizer.vercel.app/examples/enhance) · [iframe embed](https://af-image-optimizer.vercel.app/examples/iframe)
@@ -22,7 +22,7 @@ Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC), whole folders, or paste f
 
 ## Why another image compressor?
 
-| | **Image Optimizer** | Upload-based tools (TinyPNG, iLoveIMG…) | Squoosh |
+| | **AF Image Optimizer** | Upload-based tools (TinyPNG, iLoveIMG…) | Squoosh |
 |---|---|---|---|
 | Your images stay on your device | ✅ | ❌ uploaded to a server | ✅ |
 | Batch + whole folders | ✅ | Batch, with free-tier limits | ❌ one at a time |
@@ -68,7 +68,7 @@ Works without internet after one visit, and opens from your Home Screen or deskt
 |---|---|
 | iPhone or iPad | Tap Share (the square with an arrow), then **Add to Home Screen**, then **Add** |
 | Android | Tap the menu (three dots), then **Install app** or **Add to Home screen** |
-| Chrome or Edge on a computer | Open the menu (three dots), then **Install Image Optimizer**. It may be under **Save and share** or **Apps** |
+| Chrome or Edge on a computer | Open the menu (three dots), then **Install AF Image Optimizer**. It may be under **Save and share** or **Apps** |
 | Safari on a Mac | **File**, then **Add to Dock** |
 | Firefox on a computer | Can't install apps, but the page still works offline. Bookmark it |
 
