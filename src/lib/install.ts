@@ -23,7 +23,7 @@ export function installHelp(userAgent: string, maxTouchPoints = 0): InstallHelp 
   if (/Chrome\/|Chromium\/|Edg\//.test(userAgent)) {
     return android
       ? { steps: ['Tap the menu button (three dots).', 'Tap "Install app" or "Add to Home screen".'] }
-      : { steps: ['Open the browser menu (three dots, top right).', 'Choose "Install AF Image Optimizer". It may be under "Save and share" or "Apps".'] };
+      : { steps: ['Open the browser menu (three dots, top right).', 'Choose "Install MinAF". It may be under "Save and share" or "Apps".'] };
   }
   if (/Safari\//.test(userAgent) && /Macintosh/.test(userAgent)) {
     return { steps: ['Open the File menu at the top of the screen.', 'Choose "Add to Dock".'] };

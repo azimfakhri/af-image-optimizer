@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import { libheifFile } from './vite.libheif.ts';
 
-// The npm package: `af-image-optimizer` (core + enhance) and `af-image-optimizer/element`.
+// The npm package: `min-af` (core + enhance) and `min-af/element`.
 export default defineConfig({
   plugins: [react(), tailwindcss(), libheifFile()],
   worker: { format: 'es' },

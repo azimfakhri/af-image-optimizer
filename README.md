@@ -1,28 +1,28 @@
 <p align="center">
-  <img src="docs/logo.jpeg" alt="af-image-optimizer logo" width="320">
+  <img src="docs/logo.jpeg" alt="MinAF logo" width="320">
 </p>
 
-# AF Image Optimizer
+# MinAF
 
 **Compress images 90%+ in the browser. Nothing is uploaded. Drop it into any app.**
 
 [![Live demo](https://img.shields.io/badge/demo-af--image--optimizer.vercel.app-2f6fed)](https://af-image-optimizer.vercel.app)
-[![npm](https://img.shields.io/npm/v/af-image-optimizer?color=cb3837)](https://www.npmjs.com/package/af-image-optimizer)
-[![CI](https://github.com/azimfakhri/af-image-optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/azimfakhri/af-image-optimizer/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/min-af?color=cb3837)](https://www.npmjs.com/package/min-af)
+[![CI](https://github.com/azimfakhri/min-af/actions/workflows/ci.yml/badge.svg)](https://github.com/azimfakhri/min-af/actions/workflows/ci.yml)
 [![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 <p align="center">
-  <a href="https://af-image-optimizer.vercel.app"><img src="docs/demo.gif" alt="Dropping photos into AF Image Optimizer: a 4.2 MB camera JPEG becomes a 110 KB WebP, then a before/after slider shows no visible difference" width="800"></a>
+  <a href="https://af-image-optimizer.vercel.app"><img src="docs/demo.gif" alt="Dropping photos into MinAF: a 4.2 MB camera JPEG becomes a 118 KB WebP, then a before/after slider shows no visible difference" width="800"></a>
 </p>
 
 **[Try it →](https://af-image-optimizer.vercel.app)** · Examples: [web component](https://af-image-optimizer.vercel.app/examples/web-component) · [input enhancer](https://af-image-optimizer.vercel.app/examples/enhance) · [iframe embed](https://af-image-optimizer.vercel.app/examples/iframe)
 
-Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC), whole folders, or paste from the clipboard. You get files that are typically **85–98% smaller with no visible quality loss**: a 4.2 MB 24-megapixel camera JPEG becomes a 110 KB WebP at SSIM 0.98.
+Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC), whole folders, or paste from the clipboard. You get files that are typically **85–98% smaller with no visible quality loss**: a 4.2 MB 24-megapixel camera JPEG becomes a 118 KB WebP at SSIM 0.98.
 
 ## Why another image compressor?
 
-| | **AF Image Optimizer** | Upload-based tools (TinyPNG, iLoveIMG…) | Squoosh |
+| | **MinAF** | Upload-based tools (TinyPNG, iLoveIMG…) | Squoosh |
 |---|---|---|---|
 | Your images stay on your device | ✅ | ❌ uploaded to a server | ✅ |
 | Batch + whole folders | ✅ | Batch, with free-tier limits | ❌ one at a time |
@@ -48,7 +48,7 @@ Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC), whole folders, or paste f
 
 All the work happens on the **user's device**, inside their browser:
 
-1. **Decode** with the browser's built-in decoder (libheif for HEIC where the browser can't). EXIF orientation is applied. The browser is asked to convert colours to sRGB; accuracy for wide-gamut photos isn't verified yet ([#26](https://github.com/azimfakhri/af-image-optimizer/issues/26)).
+1. **Decode** with the browser's built-in decoder (libheif for HEIC where the browser can't). EXIF orientation is applied. The browser is asked to convert colours to sRGB; accuracy for wide-gamut photos isn't verified yet ([#26](https://github.com/azimfakhri/min-af/issues/26)).
 2. **Resize** to the preset size with Lanczos3 (WebAssembly). Images are never upscaled; fixed-ratio presets are cropped, keeping the centre unless you choose another side.
 3. **Encode** with MozJPEG, libwebp (method 6), libavif (AVIF, opt-in) or oxipng, all compiled to WebAssembly and running in a pool of Web Workers so the page stays responsive.
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
@@ -68,7 +68,7 @@ Works without internet after one visit, and opens from your Home Screen or deskt
 |---|---|
 | iPhone or iPad | Tap Share (the square with an arrow), then **Add to Home Screen**, then **Add** |
 | Android | Tap the menu (three dots), then **Install app** or **Add to Home screen** |
-| Chrome or Edge on a computer | Open the menu (three dots), then **Install AF Image Optimizer**. It may be under **Save and share** or **Apps** |
+| Chrome or Edge on a computer | Open the menu (three dots), then **Install MinAF**. It may be under **Save and share** or **Apps** |
 | Safari on a Mac | **File**, then **Add to Dock** |
 | Firefox on a computer | Can't install apps, but the page still works offline. Bookmark it |
 
@@ -101,13 +101,15 @@ In an integration, set the same options yourself: pass them to `optimize()`, or 
 ## 1. npm library (headless)
 
 ```sh
-npm install af-image-optimizer
+npm install min-af
 ```
+
+Formerly `af-image-optimizer` (up to 0.5.1). To switch, install `min-af` and change the import paths; nothing was renamed in the API, the `<image-optimizer>` tag or the iframe messages.
 
 **Zero dependencies.** The codecs (MozJPEG, libwebp, libavif, oxipng, Lanczos3 resize, libheif) and their WebAssembly are bundled into the package, so nothing else gets installed. No peer dependency on React either: the web component bundles its own copy. The HEIC decoder is a separate file that's only fetched when needed (see [License](#license)).
 
 ```ts
-import { optimize } from 'af-image-optimizer';
+import { optimize } from 'min-af';
 
 const result = await optimize(file, { preset: 'og' });
 result.file;     // File, e.g. "photo.jpg" (1200×630 JPEG)
@@ -151,7 +153,7 @@ Aspect limits are applied after EXIF rotation, so a phone photo stored sideways 
 **Batches, cancellation and errors:**
 
 ```ts
-import { createOptimizer, OptimizeError } from 'af-image-optimizer';
+import { createOptimizer, OptimizeError } from 'min-af';
 
 const optimizer = createOptimizer({ concurrency: 4, budgetMP: 150 });
 const ctl = new AbortController();
@@ -180,7 +182,7 @@ Widths at or above the full-size output (or within 10% of it) are skipped; image
 - **Vite:** exclude the package from dependency pre-bundling, or the worker URL breaks in dev:
   ```ts
   // vite.config.ts
-  export default { optimizeDeps: { exclude: ['af-image-optimizer'] } };
+  export default { optimizeDeps: { exclude: ['min-af'] } };
   ```
 - The worker can be self-hosted with `createOptimizer({ workerUrl: '/static/encoder.worker.js' })`.
 - Browser only (needs Web Workers, `OffscreenCanvas`, WebAssembly): Chrome/Edge/Firefox current, Safari 16.4+.
@@ -191,12 +193,12 @@ The full UI as `<image-optimizer>`. It works in React, Vue, Svelte, Angular or p
 
 **With a bundler:**
 ```ts
-import 'af-image-optimizer/element';
+import 'min-af/element';
 ```
 
 **Without a build step (CDN):**
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/af-image-optimizer@0.5.1/dist-lib/element.js" integrity="sha384-oesxq/fhwtl5HmOUEWsh1eCCRcz6LXvREqmw5nvyKiN1lpKY/8VIgVoolu2S1ksU" crossorigin="anonymous"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/min-af@0.6.0/dist-lib/element.js" integrity="sha384-n2CICKDwUdNRZoRhq5VpzXU4Z7T3XIHpAv2fa/EWqY+JuWt0qLMGH4vcvsVqYm6e" crossorigin="anonymous"></script>
 ```
 
 Always pin a version: an unpinned URL runs whatever is published next, on your site, with your users' images. `integrity` only covers this entry file, not the chunks and worker it loads. For full control, self-host the package.
@@ -217,7 +219,7 @@ Always pin a version: an unpinned URL runs whatever is published next, on your s
 |---|---|
 | `preset` | any preset id (initial selection) |
 | `theme` | `light`, `dark`, or omit to follow the OS |
-| `view` | `simple` or `advanced` (default): the starting settings view. Users can switch. Changing it later has no effect. Not in 0.5.1: needs the next release |
+| `view` | `simple` or `advanced` (default): the starting settings view. Users can switch. Changing it later has no effect. |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the library options (kebab-case). Stay fixed when the user switches preset. Invalid values are ignored with a console warning |
 | `srcset-widths`, `srcset-fallback` | responsive export, e.g. `srcset-widths="600,1200" srcset-fallback="true"`. `detail.files` then holds every variant; each result gets `variants` (File[]) and `html` |
 | `srcset-sizes` | initial `sizes` for `html` (default `100vw`); the user can change it in the panel. `html` uses bare file names, matching `files` |
@@ -229,7 +231,7 @@ Always pin a version: an unpinned URL runs whatever is published next, on your s
 
 React example:
 ```tsx
-import 'af-image-optimizer/element';
+import 'min-af/element';
 import { useEffect, useRef } from 'react';
 
 export function Optimizer({ onFiles }: { onFiles: (f: File[]) => void }) {
@@ -255,7 +257,7 @@ Keep your existing form. Images picked in the file input are optimized **before*
 </form>
 
 <script type="module">
-  import { enhance } from 'https://cdn.jsdelivr.net/npm/af-image-optimizer@0.5.1/dist-lib/index.js';
+  import { enhance } from 'https://cdn.jsdelivr.net/npm/min-af@0.6.0/dist-lib/index.js';
 
   enhance(document.getElementById('photos'), {
     preset: 'form',
@@ -323,22 +325,21 @@ Netlify, Cloudflare Pages and GitHub Pages also work: build with `npm run build`
 2. Or wait for "Works offline", switch off your network, and keep using it.
 
 ## Roadmap
-Everything below keeps the same rule: image data never leaves your device. Suggestions and votes are welcome in [issues](https://github.com/azimfakhri/af-image-optimizer/issues).
+Everything below keeps the same rule: image data never leaves your device. Suggestions and votes are welcome in [issues](https://github.com/azimfakhri/min-af/issues).
 
 **Next**
-- Blurred placeholders (LQIP) in the generated `<img srcset>` / `<picture>` HTML ([#24](https://github.com/azimfakhri/af-image-optimizer/issues/24))
-- Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/af-image-optimizer/issues/23))
+- Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/min-af/issues/23))
 
 **Ideas**
-- Correct colour for wide-gamut photos (Display P3, Adobe RGB → sRGB) ([#26](https://github.com/azimfakhri/af-image-optimizer/issues/26))
-- Option to keep copyright and artist metadata (never location) ([#27](https://github.com/azimfakhri/af-image-optimizer/issues/27))
-- More encoder options: progressive JPEG, full-colour chroma for text and graphics, lossless WebP for screenshots ([#28](https://github.com/azimfakhri/af-image-optimizer/issues/28))
-- Rename patterns, e.g. `{name}-{w}x{h}` ([#29](https://github.com/azimfakhri/af-image-optimizer/issues/29))
-- Batch report: total saved, CSV/JSON export ([#30](https://github.com/azimfakhri/af-image-optimizer/issues/30))
-- Command-line tool for build pipelines ([#31](https://github.com/azimfakhri/af-image-optimizer/issues/31))
-- React and Vue wrappers ([#32](https://github.com/azimfakhri/af-image-optimizer/issues/32))
-- Basic edits: rotate, flip, watermark ([#33](https://github.com/azimfakhri/af-image-optimizer/issues/33))
-- Accessibility audit ([#34](https://github.com/azimfakhri/af-image-optimizer/issues/34))
+- Correct colour for wide-gamut photos (Display P3, Adobe RGB → sRGB) ([#26](https://github.com/azimfakhri/min-af/issues/26))
+- Option to keep copyright and artist metadata (never location) ([#27](https://github.com/azimfakhri/min-af/issues/27))
+- More encoder options: progressive JPEG, full-colour chroma for text and graphics, lossless WebP for screenshots ([#28](https://github.com/azimfakhri/min-af/issues/28))
+- Rename patterns, e.g. `{name}-{w}x{h}` ([#29](https://github.com/azimfakhri/min-af/issues/29))
+- Batch report: total saved, CSV/JSON export ([#30](https://github.com/azimfakhri/min-af/issues/30))
+- Command-line tool for build pipelines ([#31](https://github.com/azimfakhri/min-af/issues/31))
+- React and Vue wrappers ([#32](https://github.com/azimfakhri/min-af/issues/32))
+- Basic edits: rotate, flip, watermark ([#33](https://github.com/azimfakhri/min-af/issues/33))
+- Accessibility audit ([#34](https://github.com/azimfakhri/min-af/issues/34))
 
 ## Develop
 ```sh

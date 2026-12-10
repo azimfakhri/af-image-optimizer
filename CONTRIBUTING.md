@@ -4,8 +4,8 @@ Thanks for helping. Bug reports, presets, docs and code are all welcome.
 
 ## Setup
 ```sh
-git clone https://github.com/azimfakhri/af-image-optimizer
-cd af-image-optimizer
+git clone https://github.com/azimfakhri/min-af
+cd min-af
 npm install
 npm run dev        # app at http://localhost:5173, examples at /examples/*.html
 ```
@@ -40,4 +40,4 @@ See [AGENTS.md](AGENTS.md) for the layout and the design rules. The short versio
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability privately.
 
 ## Good first issues
-Look for the [`good first issue`](https://github.com/azimfakhri/af-image-optimizer/labels/good%20first%20issue) label.
+Look for the [`good first issue`](https://github.com/azimfakhri/min-af/labels/good%20first%20issue) label.

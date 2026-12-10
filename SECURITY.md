@@ -4,7 +4,7 @@
 Fixes go into the latest release on npm. Please upgrade before reporting.
 
 ## Reporting a vulnerability
-Please [report it privately on GitHub](https://github.com/azimfakhri/af-image-optimizer/security/advisories/new), not in a public issue. Include the version, the browser, and a way to reproduce it (a sample file helps, if it's safe to share).
+Please [report it privately on GitHub](https://github.com/azimfakhri/min-af/security/advisories/new), not in a public issue. Include the version, the browser, and a way to reproduce it (a sample file helps, if it's safe to share).
 
 This is a volunteer project, so there's no guaranteed response time.
 

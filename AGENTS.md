@@ -17,6 +17,7 @@ npm run build                # tsc -b && vite build → dist/ (site: app, /embed
 npm run build:lib            # npm package → dist-lib/ (vite.lib.config.ts + tsconfig.lib.json)
 node scripts/licenses.mjs    # licence allowlist and bundled licence texts (--write regenerates them)
 node scripts/make-icons.mjs  # regenerates the favicon, app icons and docs/logo.jpeg from docs/logo-source.jpeg
+node scripts/make-media.mjs  # regenerates docs/demo.gif and public/social-preview.png (needs ffmpeg, the fixtures and a running preview)
 ./scripts/make-fixtures.sh   # macOS only: extra manual-testing fixtures in tests/fixtures/ (gitignored)
 ```
 Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for UI, worker or integration changes also `npm run test:e2e` (first time: `npx playwright install`).
@@ -25,8 +26,8 @@ Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for 
 ```
 src/
   core/index.ts              framework-free public API: optimize, createOptimizer (optimize, srcset, reference), probe, resolveSettings, OptimizeError
-  lib-entry.ts               npm entry "af-image-optimizer" (core + enhance)
-  element-entry.ts           npm entry "af-image-optimizer/element" (registers <image-optimizer>)
+  lib-entry.ts               npm entry "min-af" (core + enhance)
+  element-entry.ts           npm entry "min-af/element" (registers <image-optimizer>)
   integrations/
     enhance.ts               enhance(input): optimise files in an existing <input type=file> before the page sees them
     element.tsx              <image-optimizer> web component (React App in a shadow root, emits `optimized`)
@@ -70,6 +71,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 ```
 
 ## Rules and decisions
+- **Name:** displayed as MinAF; the package and repo are `min-af`, renamed from `af-image-optimizer` in 0.6.0. These keep the old name on purpose, because changing them breaks integrations or loses users' data: the site URL (`af-image-optimizer.vercel.app`), the `af-image-optimizer:files` message, the `<image-optimizer>` tag, the `af-image-optimizer:` storage keys, the `af-image-optimizer-` cache prefix, and `app` in exported preset files.
 - **Detect formats by magic bytes**, never by extension or MIME type. Keep `.jfif` and the other JPEG extensions in the `ACCEPT` list.
 - **EXIF orientation:** `createImageBitmap(..., { imageOrientation: 'from-image' })`. Re-encoding from pixels strips all metadata.
 - **Aspect limits** (`minAspect`/`maxAspect`, width/height) crop only out-of-range images, after EXIF rotation, in the same pass. Embedder-pinned settings (attributes/URL params) are reapplied on every preset switch (`useOptimizer(preset, fixed)`).
@@ -112,7 +114,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.
-Skipped for now: SEO landing pages. Published to npm (0.5.1). HEIC input done. AVIF output done. Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). PWA, saved presets (site only), Simple/Advanced views and single-decode srcset done. Next: LQIP export, then crop/focal point. Rename to min-af is on hold until 0.6.0 (#41).
+Skipped for now: SEO landing pages. Published to npm (as `af-image-optimizer` up to 0.5.1, `min-af` from 0.6.0). HEIC input done. AVIF output done. Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). PWA, saved presets (site only), Simple/Advanced views and single-decode srcset done. Next: crop/focal point. LQIP export was dropped (#24).
 
 ### Ideas (not scheduled)
 - Colour management: verify Display P3 / Adobe RGB sources convert to sRGB correctly (canvas drops ICC); add an e2e fixture.
@@ -120,7 +122,7 @@ Skipped for now: SEO landing pages. Published to npm (0.5.1). HEIC input done. A
 - Encoder options: progressive JPEG, chroma subsampling (4:4:4 for text/graphics), lossless WebP; Auto detects screenshot-like images and picks lossless WebP.
 - Rename patterns (`{name}-{w}x{h}`, `{date}-{n}`) in `lib/naming.ts`.
 - Batch report: total saved, CSV/JSON export.
-- CLI / Node entry (`npx af-image-optimizer ./imgs`) on the same jSquash codecs.
+- CLI / Node entry (`npx min-af ./imgs`) on the same jSquash codecs.
 - Framework wrappers: React component/hook, Vue wrapper around the web component.
 - Basic edits in the worker: rotate, flip, watermark.
 - Lighthouse and a11y audit (keyboard flow in FileRow/CompareModal, dark-mode contrast).
