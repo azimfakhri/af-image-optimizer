@@ -1,5 +1,6 @@
 import { PRESETS, type Preset, type Settings } from './presets';
 import { parseSettings } from './settingsSchema';
+import { SIMPLE_PRESETS } from './simpleView';
 
 const APP = 'af-image-optimizer';
 const VERSION = 1;
@@ -16,6 +17,18 @@ export function checkName(raw: string): { name: string } | { error: string } {
   if (name.length > MAX_NAME_LENGTH) return { error: `Preset names can be up to ${MAX_NAME_LENGTH} characters.` };
   if (PRESETS.some((p) => p.label.toLowerCase() === name.toLowerCase())) return { error: `"${name}" is a built-in preset. Choose another name.` };
   return { name };
+}
+
+/**
+ * `checkName` for a name the user is typing: also refuses Simple view's labels. Stored and imported presets may already
+ * use those, so reading them mustn't fail; Simple view labels them as saved instead.
+ */
+export function checkNewName(raw: string): { name: string } | { error: string } {
+  const checked = checkName(raw);
+  if ('name' in checked && SIMPLE_PRESETS.some((p) => p.label.toLowerCase() === checked.name.toLowerCase())) {
+    return { error: `"${checked.name}" is a built-in choice in Simple. Choose another name.` };
+  }
+  return checked;
 }
 
 /**

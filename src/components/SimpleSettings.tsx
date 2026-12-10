@@ -1,5 +1,5 @@
 import type { Preset, Settings } from '../lib/presets';
-import { SIMPLE_PRESETS, SIMPLE_QUALITY, hasCustomSettings } from '../lib/simpleView';
+import { SIMPLE_PRESETS, SIMPLE_QUALITY, hasCustomSettings, labelSaved } from '../lib/simpleView';
 import { PresetBar } from './PresetBar';
 
 interface Props {
@@ -21,7 +21,7 @@ export function SimpleSettings({ settings, presetId, saved, pinned, summary, onP
     <div className="space-y-3">
       <div className="space-y-2">
         <p className="font-medium">What are these images for?</p>
-        <PresetBar value={presetId} presets={SIMPLE_PRESETS} saved={saved} onChange={onPreset} />
+        <PresetBar value={presetId} presets={SIMPLE_PRESETS} saved={labelSaved(saved)} onChange={onPreset} />
       </div>
       {canChooseQuality && (
         <div role="radiogroup" aria-label="File size or quality" className="flex flex-wrap items-center gap-3 text-sm">

@@ -217,7 +217,7 @@ Always pin a version: an unpinned URL runs whatever is published next, on your s
 |---|---|
 | `preset` | any preset id (initial selection) |
 | `theme` | `light`, `dark`, or omit to follow the OS |
-| `view` | `simple` or `advanced` (default): the starting settings view. Users can switch |
+| `view` | `simple` or `advanced` (default): the starting settings view. Users can switch. Changing it later has no effect |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the library options (kebab-case). Stay fixed when the user switches preset. Invalid values are ignored with a console warning |
 | `srcset-widths`, `srcset-fallback` | responsive export, e.g. `srcset-widths="600,1200" srcset-fallback="true"`. `detail.files` then holds every variant; each result gets `variants` (File[]) and `html` |
 | `srcset-sizes` | initial `sizes` for `html` (default `100vw`); the user can change it in the panel. `html` uses bare file names, matching `files` |

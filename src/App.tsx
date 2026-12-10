@@ -13,7 +13,7 @@ import { canSaveToFolder, saveToFolder } from './lib/folderOutput';
 import { formatBytes, formatChange } from './lib/format';
 import { formatAspect } from './lib/geometry';
 import { getPreset, type Settings } from './lib/presets';
-import type { SettingsView } from './lib/simpleView';
+import { withQualityChoice, type SettingsView } from './lib/simpleView';
 import { buildZip, download } from './lib/zip';
 import { resultFiles, useOptimizer, type Item } from './store';
 import { useSavedPresets } from './useSavedPresets';
@@ -91,6 +91,9 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   const outputs = () => done.flatMap((i) => resultFiles(i.result!));
   const comparedItem = comparing ? o.items.find((i) => i.id === comparing) : undefined;
 
+  /** Both views choose presets the same way, so quality doesn't reset in one of them. */
+  const choosePreset = (id: string) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings ?? withQualityChoice(getPreset(id).settings, o.settings));
+
   const zipAll = async () => {
     setBusyAction('Zipping…');
     try {
@@ -139,40 +142,40 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
             </div>
           )}
         </div>
-        {view === 'simple' ? (
+        {view === 'simple' && (
           <SimpleSettings
             settings={o.settings}
             presetId={o.presetId}
             saved={savedPresets}
             pinned={settings}
             summary={summarize(o.settings)}
-            onPreset={(id) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings ?? { ...getPreset(id).settings, ssimTarget: o.settings.ssimTarget })}
-            onQuality={o.setSsimTarget}
+            onPreset={choosePreset}
+            onQuality={(ssimTarget) => o.updateSettings({ ssimTarget })}
             onAdvanced={() => setView('advanced')}
           />
-        ) : (
-          <>
-            <PresetBar value={o.presetId} saved={savedPresets} onChange={(id) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings)} />
-            {!embedded && (
-              <SavedPresetControls
-                saved={saved}
-                settings={o.settings}
-                active={savedPresets.find((p) => p.id === o.presetId)}
-                onSaved={(preset) => o.setPresetId(preset.id)}
-                onDeleted={() => o.setPresetId('custom')}
-              />
-            )}
-            <details className="group" open={wideScreen}>
-              <summary className="cursor-pointer list-none text-sm text-muted select-none [&::-webkit-details-marker]:hidden">
-                <span className="inline-block transition-transform group-open:rotate-90">▸</span> Settings:{' '}
-                {summarize(o.settings)}
-              </summary>
-              <div className="mt-2">
-                <SettingsPanel s={o.settings} onChange={o.updateSettings} sizes={sizes} onSizes={setSizes} />
-              </div>
-            </details>
-          </>
         )}
+        {/* Hidden, not unmounted, so a half-typed name or an open section survives switching view. */}
+        <div hidden={view === 'simple'} className="space-y-3">
+          <PresetBar value={o.presetId} saved={savedPresets} onChange={choosePreset} />
+          {!embedded && (
+            <SavedPresetControls
+              saved={saved}
+              settings={o.settings}
+              active={savedPresets.find((p) => p.id === o.presetId)}
+              onSaved={(preset) => o.setPresetId(preset.id)}
+              onDeleted={() => o.setPresetId('custom')}
+            />
+          )}
+          <details className="group" open={wideScreen}>
+            <summary className="cursor-pointer list-none text-sm text-muted select-none [&::-webkit-details-marker]:hidden">
+              <span className="inline-block transition-transform group-open:rotate-90">▸</span> Settings:{' '}
+              {summarize(o.settings)}
+            </summary>
+            <div className="mt-2">
+              <SettingsPanel s={o.settings} onChange={o.updateSettings} sizes={sizes} onSizes={setSizes} />
+            </div>
+          </details>
+        </div>
       </section>
 
       <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} />

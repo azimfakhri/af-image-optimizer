@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from '../App';
 import '../index.css';
 import { settingsFromParams } from '../lib/params';
+import { parseView } from '../lib/simpleView';
 
 /**
  * Iframe embed: /embed.html?preset=og&origin=https://your-site.com&theme=dark
@@ -20,7 +21,8 @@ const theme = params.get('theme');
 if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
 
 const { settings, errors } = settingsFromParams((n) => params.get(n));
-for (const e of errors) console.warn(`image optimizer embed: ignored ${e}`);
+const { view, error: viewError } = parseView(params.get('view'));
+for (const e of viewError ? [...errors, viewError] : errors) console.warn(`image optimizer embed: ignored ${e}`);
 
 /** The `origin` parameter as a real origin, or null. A bad value would otherwise throw in postMessage. */
 function parentOrigin(value: string | null): string | null {
@@ -40,7 +42,7 @@ createRoot(document.getElementById('root')!).render(
       settings={settings}
       initialSizes={params.get('srcset-sizes') ?? undefined}
       embedded
-      initialView={params.get('view') === 'simple' ? 'simple' : undefined}
+      initialView={view}
       // Safe to display: postMessage only delivers if the parent really has this origin.
       useTarget={target ? new URL(target).host : undefined}
       onUse={

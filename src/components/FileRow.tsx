@@ -62,7 +62,7 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
         <p className="truncate font-medium" title={item.relativePath}>
           {item.relativePath}
           {item.override !== undefined && (
-            <span className="ml-2 rounded-full bg-sunken px-2 py-0.5 align-middle text-xs font-normal text-muted">custom q{item.override}</span>
+            <span className="ml-2 rounded-full bg-sunken px-2 py-0.5 align-middle text-xs font-normal text-muted">{simple ? 'custom quality' : `custom q${item.override}`}</span>
           )}
         </p>
         {busy && (
