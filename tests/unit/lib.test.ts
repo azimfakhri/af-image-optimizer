@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeGeometry, formatAspect, parseAspect } from '../../src/lib/geometry';
 import { isAcceptedImage } from '../../src/lib/folderInput';
 import { settingsFromParams } from '../../src/lib/params';
-import { pastedName, outputName, uniquePath } from '../../src/lib/naming';
+import { pastedName, outputName, reserveName, uniquePath } from '../../src/lib/naming';
 import { convertQuality, getPreset, mergeSettings, qualityRange } from '../../src/lib/presets';
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../../src/lib/pixels';
 import { QUALITY_RANGE, searchSmart, searchTarget } from '../../src/lib/search';
@@ -66,6 +66,10 @@ describe('settingsFromParams', () => {
       format: 'jpeg',
       targetKB: 150,
     });
+  });
+  it('parses srcset widths and fallback', () => {
+    expect(from({ 'srcset-widths': '1200, 600', 'srcset-fallback': 'true' }).settings).toEqual({ srcset: [600, 1200], srcsetFallback: true });
+    expect(from({ 'srcset-widths': '600, big', 'srcset-fallback': 'yes' }).errors).toHaveLength(2);
   });
   it('accepts avif as a format', () => {
     expect(from({ format: 'avif' }).settings).toEqual({ format: 'avif' });
@@ -244,5 +248,15 @@ describe('quality across formats', () => {
     expect(mergeSettings(avif, { format: 'jpeg' }).quality).toBe(80);
     expect(mergeSettings(s, { format: 'avif', quality: 30 }).quality).toBe(30);
     expect(mergeSettings(avif, { mode: 'fixed' }).quality).toBe(55);
+  });
+});
+
+describe('reserveName', () => {
+  it('gives same-stem files in one folder distinct names, per folder', () => {
+    const taken = new Set<string>();
+    expect(reserveName('photo.jpg', taken)).toBe('photo.jpg');
+    expect(reserveName('Photo.png', taken)).toBe('Photo-2.png');
+    expect(reserveName('trip/photo.jpg', taken)).toBe('photo.jpg');
+    expect(reserveName('photo.heic', taken)).toBe('photo-3.heic');
   });
 });

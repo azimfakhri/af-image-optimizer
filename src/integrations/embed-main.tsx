@@ -8,7 +8,10 @@ import { settingsFromParams } from '../lib/params';
  * Iframe embed: /embed.html?preset=og&origin=https://your-site.com&theme=dark
  * Optional settings (kept across preset changes): max-width, max-height, fit, format, mode, quality, target-kb,
  * min-aspect, max-aspect, crop-position — e.g. &max-width=1600&min-aspect=4:3
- * "Use N images" posts { type: 'af-image-optimizer:files', files: File[] } to the parent,
+ * Responsive export: srcset-widths=600,1200 (also export those widths), srcset-fallback=true (JPEG copies for a
+ * <picture>), srcset-sizes (the HTML's `sizes`, default 100vw). `files` then holds every variant, and each result has
+ * `variants` (file names) and `html`.
+ * "Use N images" posts { type: 'af-image-optimizer:files', files: File[], results } to the parent,
  * but only when `origin` is given (postMessage enforces that the parent really has that origin).
  */
 const params = new URLSearchParams(location.search);
@@ -18,6 +21,8 @@ if (theme === 'light' || theme === 'dark') document.documentElement.dataset.them
 
 const { settings, errors } = settingsFromParams((n) => params.get(n));
 for (const e of errors) console.warn(`image optimizer embed: ignored ${e}`);
+
+const sizes = params.get('srcset-sizes') ?? undefined;
 
 const canPost = window.parent !== window && !!origin && /^https?:\/\/[^/]+$/.test(origin);
 
@@ -33,7 +38,7 @@ createRoot(document.getElementById('root')!).render(
               window.parent.postMessage(
                 {
                   type: 'af-image-optimizer:files',
-                  files: items.map((it) => it.result!.blob),
+                  files: items.flatMap((it) => it.result!.variants ?? [it.result!.blob]),
                   results: items.map((it) => ({
                     name: it.result!.blob.name,
                     path: it.result!.path,
@@ -43,6 +48,7 @@ createRoot(document.getElementById('root')!).render(
                     width: it.result!.width,
                     height: it.result!.height,
                     format: it.result!.format,
+                    ...(it.result!.variants && { variants: it.result!.variants.map((f) => f.name), html: it.result!.html!(sizes) }),
                   })),
                 },
                 origin!,

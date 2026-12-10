@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { createOptimizer, type Probe } from '../../src/core';
+import type { JobRequest } from '../../src/workers/protocol';
+import { parseWidths, srcsetHtml, variantWidths } from '../../src/lib/srcset';
+
+describe('variantWidths', () => {
+  it('keeps widths clearly below the full size, then the full size', () => {
+    expect(variantWidths(2400)).toEqual([600, 1200, 1800, 2400]);
+    expect(variantWidths(1600)).toEqual([600, 1200, 1600]);
+    expect(variantWidths(1300)).toEqual([600, 1300]); // 1200 is within 10 % of 1300
+    expect(variantWidths(500)).toEqual([500]);
+    expect(variantWidths(1000, [800, 400, 400, 0, 2.5])).toEqual([400, 800, 1000]);
+  });
+});
+
+describe('parseWidths', () => {
+  it('parses lists with commas, spaces and w suffixes', () => {
+    expect(parseWidths('1200, 600 1800w')).toEqual([600, 1200, 1800]);
+    expect(parseWidths('600,600')).toEqual([600]);
+  });
+  it('rejects empty or invalid input', () => {
+    expect(parseWidths('  ')).toBeNull();
+    expect(parseWidths('600, big')).toBeNull();
+    expect(parseWidths('0')).toBeNull();
+    expect(parseWidths('12, 600')).toBeNull(); // below MIN_SRCSET_WIDTH
+    expect(parseWidths('600.5')).toBeNull();
+  });
+});
+
+describe('srcsetHtml', () => {
+  const webp = {
+    mime: 'image/webp',
+    candidates: [
+      { name: 'my photo-600w.webp', width: 600, height: 400 },
+      { name: 'my photo-1200w.webp', width: 1200, height: 800 },
+    ],
+  };
+  it('builds an <img srcset> for one format', () => {
+    expect(srcsetHtml([webp], { sizes: '(min-width: 800px) 50vw, 100vw', alt: 'A "cat"' })).toBe(
+      '<img src="my%20photo-1200w.webp" srcset="my%20photo-600w.webp 600w, my%20photo-1200w.webp 1200w" ' +
+        'sizes="(min-width: 800px) 50vw, 100vw" width="1200" height="800" alt="A &quot;cat&quot;" loading="lazy" decoding="async">',
+    );
+  });
+  it('builds a <picture> with the last source as the <img> fallback', () => {
+    const jpeg = { mime: 'image/jpeg', candidates: webp.candidates.map((c) => ({ ...c, name: c.name.replace('webp', 'jpg') })) };
+    const html = srcsetHtml([webp, jpeg], { base: '/img/' });
+    expect(html.split('\n')).toEqual([
+      '<picture>',
+      '  <source type="image/webp" srcset="/img/my%20photo-600w.webp 600w, /img/my%20photo-1200w.webp 1200w" sizes="100vw">',
+      '  <img src="/img/my%20photo-1200w.jpg" srcset="/img/my%20photo-600w.jpg 600w, /img/my%20photo-1200w.jpg 1200w" sizes="100vw" width="1200" height="800" alt="" loading="lazy" decoding="async">',
+      '</picture>',
+    ]);
+  });
+  it('omits srcset/sizes for a single candidate', () => {
+    expect(srcsetHtml([{ mime: 'image/webp', candidates: [webp.candidates[0]] }])).toBe(
+      '<img src="my%20photo-600w.webp" width="600" height="400" alt="" loading="lazy" decoding="async">',
+    );
+  });
+});
+
+/** Fake encoder worker: a 3000×2000 source, sized by maxWidth/maxHeight; Auto → WebP. `transparent` makes JPEG → PNG. */
+function fakeWorker(transparent = false) {
+  return class {
+    onmessage: ((e: MessageEvent) => void) | null = null;
+    onerror = null;
+    postMessage(job: JobRequest) {
+      const s = job.settings;
+      const width = Math.min(s.maxWidth ?? 3000, 3000);
+      const height = s.fit === 'cover' && s.maxHeight ? s.maxHeight : Math.round((width * 2) / 3);
+      const format = s.format === 'auto' ? 'webp' : s.format === 'jpeg' && transparent ? 'png' : s.format;
+      const res = { id: job.id, ok: true, kind: 'encode', buffer: new ArrayBuffer(width), format, inWidth: 3000, inHeight: 2000, width, height, fallback: false, notes: [], ms: 1 };
+      queueMicrotask(() => this.onmessage?.({ data: res } as MessageEvent));
+    }
+    terminate() {}
+  };
+}
+
+const info: Probe = { format: 'jpeg', width: 3000, height: 2000 };
+const file = new File([new Uint8Array(10)], 'my photo.jpg');
+const names = (rs: { file: File }[]) => rs.map((r) => r.file.name);
+
+describe('optimizer.srcset', () => {
+  const make = (transparent = false) => {
+    const W = fakeWorker(transparent);
+    return createOptimizer({ workerFactory: () => new W() as unknown as Worker });
+  };
+  it('exports each width below the full size, named by width, in one format', async () => {
+    const r = await make().srcset(file, { maxWidth: 1600, srcset: [600, 1200, 1800] }, { probe: info });
+    expect(names(r.variants)).toEqual(['my photo-600w.webp', 'my photo-1200w.webp', 'my photo-1600w.webp']);
+    expect(r.fallback).toBeUndefined();
+    expect(r.html()).toContain('srcset="my%20photo-600w.webp 600w, my%20photo-1200w.webp 1200w, my%20photo-1600w.webp 1600w"');
+  });
+  it('keeps the crop for cover presets', async () => {
+    const r = await make().srcset(file, { preset: 'og', srcset: [600] }, { probe: info });
+    expect(r.variants.map((v) => [v.width, v.height])).toEqual([[600, 315], [1200, 630]]);
+  });
+  it('adds a JPEG fallback set and a <picture>', async () => {
+    const r = await make().srcset(file, { maxWidth: 1600, format: 'avif', srcset: [600], srcsetFallback: true }, { probe: info });
+    expect(names(r.variants)).toEqual(['my photo-600w.avif', 'my photo-1600w.avif']);
+    expect(names(r.fallback!)).toEqual(['my photo-600w.jpg', 'my photo-1600w.jpg']);
+    expect(r.html().split('\n')[1]).toMatch(/^ {2}<source type="image\/avif"/);
+  });
+  it('skips the fallback when the output is JPEG, or the JPEG would come back in the same format', async () => {
+    expect((await make().srcset(file, { format: 'jpeg', srcset: [600], srcsetFallback: true }, { probe: info })).fallback).toBeUndefined();
+    const t = await make(true).srcset(file, { format: 'png', srcset: [600], srcsetFallback: true }, { probe: info });
+    expect(t.fallback).toBeUndefined();
+    expect(t.variants.every((v) => v.format === 'png')).toBe(true);
+  });
+});

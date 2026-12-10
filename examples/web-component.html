@@ -15,7 +15,8 @@
       import '/src/element-entry.ts';
       document.querySelector('image-optimizer').addEventListener('optimized', (e) => {
         document.getElementById('log').textContent = e.detail.results
-          .map((r) => `${r.original.name} (${r.original.size} B) → ${r.file.name} (${r.file.size} B, ${r.width}×${r.height})`)
+          // With srcset-widths="600,1200": r.variants holds every width and r.html the <img srcset> to paste.
+          .map((r) => `${r.original.name} (${r.original.size} B) → ${r.file.name} (${r.file.size} B, ${r.width}×${r.height})` + (r.html ? `\n${r.html}` : ''))
           .join('\n');
       });
     </script>
