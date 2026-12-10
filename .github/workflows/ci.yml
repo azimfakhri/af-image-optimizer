@@ -23,6 +23,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:lib
+      - run: node scripts/check-libheif.mjs dist dist-lib
 
   e2e:
     runs-on: ubuntu-latest
