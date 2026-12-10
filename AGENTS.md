@@ -22,7 +22,7 @@ Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for 
 ## Layout
 ```
 src/
-  core/index.ts              framework-free public API: optimize, createOptimizer, probe, resolveSettings, OptimizeError
+  core/index.ts              framework-free public API: optimize, createOptimizer (incl. srcset()), probe, resolveSettings, OptimizeError
   lib-entry.ts               npm entry "af-image-optimizer" (core + enhance)
   element-entry.ts           npm entry "af-image-optimizer/element" (registers <image-optimizer>)
   integrations/
@@ -62,7 +62,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Aspect limits** (`minAspect`/`maxAspect`, width/height) crop only out-of-range images, after EXIF rotation, in the same pass. Embedder-pinned settings (attributes/URL params) are reapplied on every preset switch (`useOptimizer(preset, fixed)`).
 - **Never upscale.** For fixed-ratio presets with a small source, crop at the largest size the source allows and add a note.
 - **Canvas limit:** keep every canvas at or under 16,777,216 px (the iOS Safari cap); larger crops are shrunk by the browser first, then Lanczos3.
-- **Transparency** comes from scanning pixels, not from the file having an alpha channel. With alpha: ≤256 colours → oxipng PNG (lossless palette), otherwise WebP with alpha.
+- **Transparency** comes from scanning pixels, not from the file having an alpha channel. With alpha and format Auto or JPEG: ≤256 colours → oxipng PNG (lossless palette), otherwise WebP with alpha. PNG, WebP and AVIF are kept as chosen (`chooseFormat`).
 - **Never bigger:** return the original (metadata stripped, `lib/strip.ts`: JPEG, PNG, WebP) only when its dimensions and format already match the output. Never strip a JPEG or WebP whose EXIF orientation is not 1. AVIF has no stripper, so an AVIF original is never returned (it would keep its EXIF/GPS). In target mode, the size cap is `min(target, original size)`.
 - **WebP:** searches use method 4; the final encode uses method 6.
 - **AVIF:** opt-in format only (not used by Auto). Searches use speed 8, the final encode speed 6; quality ranges per format in `QUALITY_RANGE` (`lib/search.ts`). Import the single-threaded codec directly (`src/workers/avif.ts`), not `@jsquash/avif/encode`, which would bundle the unused multithreaded WASM. Keep it behind a dynamic `import()`: the npm build inlines its ~3.5 MB WASM. When bumping `@jsquash/avif`, update the libavif/libaom versions in THIRD_PARTY_NOTICES.md.
@@ -85,4 +85,4 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.
-Skipped for now: SEO landing pages. Published to npm (0.1.0). HEIC input done. AVIF output done. Srcset/`<picture>` export done. Phase 2: crop/focal point, LQIP export, saved presets, PWA.
+Skipped for now: SEO landing pages. Published to npm (0.3.0; AVIF output and srcset export are not released yet). HEIC input done. AVIF output done. Srcset/`<picture>` export done. Phase 2: crop/focal point, LQIP export, saved presets, PWA.

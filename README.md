@@ -14,7 +14,7 @@
 
 **[Try it →](https://af-image-optimizer.vercel.app)** · Examples: [web component](https://af-image-optimizer.vercel.app/examples/web-component) · [input enhancer](https://af-image-optimizer.vercel.app/examples/enhance) · [iframe embed](https://af-image-optimizer.vercel.app/examples/iframe)
 
-Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF), whole folders, or paste from the clipboard. You get files that are typically **85–98% smaller with no visible quality loss**: a 4.2 MB 24-megapixel camera JPEG becomes a 110 KB WebP at SSIM 0.98.
+Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC/HEIF), whole folders, or paste from the clipboard. You get files that are typically **85–98% smaller with no visible quality loss**: a 4.2 MB 24-megapixel camera JPEG becomes a 110 KB WebP at SSIM 0.98.
 
 ## Why another image compressor?
 
@@ -50,7 +50,7 @@ All the work happens on the **user's device**, inside their browser:
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
 5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match; JPEG, PNG and WebP, not AVIF).
 
-The server's only job is to serve static files once: about 1.5 MB of JS and WASM, cached afterwards. Hosting costs stay the same no matter how many images people process, and the page keeps working if the connection drops after it has loaded.
+The server's only job is to serve static files once: about 1.5 MB of JS and WASM, cached afterwards. The AVIF encoder (about 3.5 MB of WASM) and the HEIC decoder are fetched only when needed. Hosting costs stay the same no matter how many images people process, and the page keeps working if the connection drops after it has loaded.
 
 | Resource | Used for |
 |---|---|
@@ -64,7 +64,7 @@ The server's only job is to serve static files once: about 1.5 MB of JS and WASM
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
 - Format detection from file bytes, so `.jfif` and renamed files are handled. Animated WebP and GIF are rejected with a message.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox load a libheif WebAssembly decoder (about 700 KB gzipped) only when you add a HEIC file.
-- Transparency detection by scanning pixels: few colours → lossless palette PNG, otherwise WebP with alpha.
+- Transparency detection by scanning pixels: with Auto or JPEG, few colours → lossless palette PNG, otherwise WebP with alpha. PNG, WebP and AVIF keep transparency as chosen.
 
 ---
 
@@ -124,11 +124,12 @@ const set = await optimizer.srcset(file, { preset: 'hero' });           // 600, 
 const withFallback = await optimizer.srcset(file, { preset: 'content' }, { widths: [480, 960], fallback: 'jpeg' });
 
 set.sets[0].variants;                 // OptimizeResult[], ascending; the last is the full size
+set.notes;                            // e.g. ['WEBP 600w skipped: not smaller than a wider variant.']
 withFallback.html({ sizes: '(min-width: 1024px) 50vw, 100vw', alt: 'Harbour at dusk', base: '/img/' });
 // <picture><source type="image/webp" srcset="…"> <img src="/img/photo-1600w.jpg" srcset="…" sizes="…" width=… height=…></picture>
 ```
 
-The preset's size is the largest variant; requested widths at or above it (or within 10 % of it) are skipped, so nothing is upscaled. `fallback: 'jpeg'` adds a JPEG set (PNG for flat transparent images) and is skipped when the output is already JPEG.
+The preset's size is the largest variant; requested widths at or above it (or within 10 % of it) are skipped, so nothing is upscaled. Every width in a set has the full-size output's format, and a width that isn't smaller in bytes than a wider one is dropped. `fallback: 'jpeg'` adds a JPEG set (PNG for flat transparent images) and is skipped when it would come out in the output's format anyway. A width or fallback that fails is left out instead of failing the call; `notes` says what was skipped and why (a cancel still rejects).
 
 **Batches, cancellation and errors:**
 
