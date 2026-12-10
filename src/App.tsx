@@ -45,7 +45,16 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
   const done = useMemo(() => o.items.filter((i) => i.status === 'done' && i.result), [o.items]);
   const working = o.items.some((i) => i.status === 'detecting' || i.status === 'queued' || i.status === 'processing');
   const totals = useMemo(
-    () => ({ before: done.reduce((n, i) => n + i.file.size, 0), after: done.reduce((n, i) => n + i.result!.blob.size, 0) }),
+    () => {
+      // `after` compares like with like (one full-size output per file); srcset variants are counted separately.
+      const files = done.flatMap((i) => resultFiles(i.result!));
+      return {
+        before: done.reduce((n, i) => n + i.file.size, 0),
+        after: done.reduce((n, i) => n + i.result!.blob.size, 0),
+        files: files.length,
+        all: files.reduce((n, f) => n + f.blob.size, 0),
+      };
+    },
     [done],
   );
   const outputs = () => done.flatMap((i) => resultFiles(i.result!));
@@ -117,6 +126,7 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
                 <>
                   {' · '}
                   {formatBytes(totals.before)} → <strong>{formatBytes(totals.after)}</strong> ({formatChange(totals.before, totals.after)})
+                  {totals.files > done.length && ` · ${totals.files} files, ${formatBytes(totals.all)} with all sizes`}
                 </>
               )}
               {working && ' · working…'}

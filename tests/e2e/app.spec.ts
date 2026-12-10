@@ -191,6 +191,7 @@ test('exports responsive sizes with an <img srcset> snippet', async ({ page }) =
   expect([o.width, o.height]).toEqual([1600, 1067]);
   const r = row(page, 'landscape.jpg');
   await expect(r).toContainText(/WEBP: 600w .* · 1200w .* · 1600w/);
+  await expect(page.getByRole('status')).toContainText(/1\/1 done · .* · 3 files, .* with all sizes/);
   await r.getByText('HTML', { exact: true }).click();
   await expect(r.getByLabel('HTML for landscape.jpg')).toHaveValue(
     '<img src="landscape-1600w.webp" srcset="landscape-600w.webp 600w, landscape-1200w.webp 1200w, landscape-1600w.webp 1600w" ' +
