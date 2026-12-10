@@ -7,9 +7,10 @@ import { computeGeometry, formatAspect } from '../lib/geometry';
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../lib/pixels';
 import type { OutputFormat, Settings } from '../lib/presets';
 import { QUALITY_RANGE, searchSmart, searchTarget } from '../lib/search';
+import { variantWidths } from '../lib/srcset';
 import { ssim, toLuma, type Luma } from '../lib/ssim';
 import { stripJpeg, stripPng, stripWebp } from '../lib/strip';
-import { MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, workerFailure, type JobRequest, type JobResponse, type JobSuccess, type WorkerReady } from './protocol';
+import { MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, workerFailure, type JobRequest, type JobResponse, type JobSuccess, type Resized, type ResizeSuccess, type WorkerReady } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -91,13 +92,9 @@ async function lanczos(img: ImageData, width: number, height: number): Promise<I
   return resize(img, { width, height, method: 'lanczos3', fitMethod: 'stretch', premultiply: true, linearRGB: true });
 }
 
-interface Prepared {
-  img: ImageData;
+interface Prepared extends Resized {
   inWidth: number;
   inHeight: number;
-  outW: number;
-  outH: number;
-  notes: string[];
 }
 
 const DECODE: ImageBitmapOptions = { imageOrientation: 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'default' };
@@ -113,18 +110,26 @@ async function decode(file: Blob, format: JobRequest['inputFormat']): Promise<Im
   }
 }
 
-/** Decode (EXIF-aware), crop and Lanczos3-resize to the target geometry. */
-async function prepare(job: JobRequest): Promise<Prepared> {
-  const s: Settings = job.settings;
-  const notes: string[] = [];
+/** Decode (EXIF-aware). probe() can't see dimensions past its header window, so the cap is enforced on what was really decoded. */
+async function open(job: JobRequest): Promise<ImageBitmap> {
   const bitmap = await decode(job.file, job.inputFormat);
-  const inWidth = bitmap.width;
-  const inHeight = bitmap.height;
-  // probe() can't see dimensions past its header window, so enforce the cap on what was really decoded.
-  if ((inWidth * inHeight) / 1e6 > MAX_SOURCE_MP) {
+  if ((bitmap.width * bitmap.height) / 1e6 > MAX_SOURCE_MP) {
     bitmap.close();
     throw new Error(TOO_MANY_MEGAPIXELS);
   }
+  return bitmap;
+}
+
+interface Plan {
+  /** Part of the source to draw, and the canvas size to draw it at. */
+  crop: [sx: number, sy: number, sw: number, sh: number, drawW: number, drawH: number];
+  outW: number;
+  outH: number;
+  notes: string[];
+}
+
+function plan(inWidth: number, inHeight: number, s: Settings): Plan {
+  const notes: string[] = [];
   const geo = computeGeometry(inWidth, inHeight, s.fit, s.maxWidth, s.maxHeight, {
     minAspect: s.minAspect,
     maxAspect: s.maxAspect,
@@ -133,7 +138,7 @@ async function prepare(job: JobRequest): Promise<Prepared> {
   if (geo.belowTarget) notes.push(`Source is smaller than ${s.maxWidth}×${s.maxHeight}; not upscaled.`);
   if (geo.clampedTo) notes.push(`Cropped to ${formatAspect(geo.clampedTo)}.`);
 
-  // Draw the crop into a canvas, pre-shrinking with the browser only if it exceeds the canvas limit.
+  // The browser pre-shrinks the crop only if it exceeds the canvas limit.
   let outW = geo.width;
   let outH = geo.height;
   const pre = Math.min(1, Math.sqrt(MAX_CANVAS_PX / (geo.sw * geo.sh)));
@@ -144,18 +149,66 @@ async function prepare(job: JobRequest): Promise<Prepared> {
     outH = drawH;
     notes.push('Output limited to 16 MP.');
   }
-  const { ctx } = canvas2d(drawW, drawH);
-  ctx.drawImage(bitmap, geo.sx, geo.sy, geo.sw, geo.sh, 0, 0, drawW, drawH);
-  bitmap.close();
-  const img = await lanczos(ctx.getImageData(0, 0, drawW, drawH), outW, outH);
-  return { img, inWidth, inHeight, outW, outH, notes };
+  return { crop: [geo.sx, geo.sy, geo.sw, geo.sh, drawW, drawH], outW, outH, notes };
+}
+
+/** Crop and Lanczos3-resize to each plan. Closes the bitmap as soon as the last crop is drawn, to free it before resizing. */
+async function render(bitmap: ImageBitmap, plans: Plan[]): Promise<Resized[]> {
+  const out: Resized[] = [];
+  let drawn: { key: string; pixels: ImageData } | undefined;
+  try {
+    for (const [i, p] of plans.entries()) {
+      const key = p.crop.join();
+      // Rounding can give a `cover` width a crop a pixel different, so only an identical crop is reused.
+      if (drawn?.key !== key) {
+        drawn = undefined;
+        const [sx, sy, sw, sh, drawW, drawH] = p.crop;
+        const { ctx } = canvas2d(drawW, drawH);
+        ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, drawW, drawH);
+        drawn = { key, pixels: ctx.getImageData(0, 0, drawW, drawH) };
+        if (plans.slice(i + 1).every((x) => x.crop.join() === key)) bitmap.close();
+      }
+      out.push({ img: await lanczos(drawn.pixels, p.outW, p.outH), notes: p.notes });
+    }
+  } finally {
+    bitmap.close();
+  }
+  return out;
+}
+
+async function prepare(job: JobRequest): Promise<Prepared> {
+  if (job.source) {
+    const { img, size, ...rest } = job.source;
+    return { ...rest, img: size ? await lanczos(img, size.width, size.height) : img };
+  }
+  const bitmap = await open(job);
+  const { width: inWidth, height: inHeight } = bitmap;
+  const [only] = await render(bitmap, [plan(inWidth, inHeight, job.settings)]);
+  return { ...only, inWidth, inHeight };
+}
+
+/** Responsive export: one decode for every width. The pool then encodes the widths side by side. */
+async function resizeAll(job: JobRequest): Promise<ResizeSuccess> {
+  const s = job.settings;
+  const bitmap = await open(job);
+  const { width: inWidth, height: inHeight } = bitmap;
+  const full = plan(inWidth, inHeight, s);
+  const smaller = variantWidths(full.outW, job.widths)
+    .slice(0, -1)
+    // Same crop: aspect limits are ratios; for `cover` the height scales with the width.
+    .map((w) => plan(inWidth, inHeight, { ...s, maxWidth: w, maxHeight: s.fit === 'cover' ? Math.max(1, Math.round((w * full.outH) / full.outW)) : undefined }));
+  const sizes = await render(bitmap, [...smaller, full]);
+  const { data } = sizes[sizes.length - 1].img;
+  const alpha = hasTransparency(data);
+  return { id: job.id, ok: true, kind: 'resize', inWidth, inHeight, sizes, alpha, fewColors: alpha && countColorsUpTo(data, 256) <= 256 };
 }
 
 async function run(job: JobRequest): Promise<JobSuccess> {
   const t0 = performance.now();
   const s: Settings = job.settings;
   const prep = await prepare(job);
-  let { img, outW, outH } = prep;
+  let { img } = prep;
+  let { width: outW, height: outH } = img;
   const { inWidth, inHeight, notes } = prep;
 
   const alpha = hasTransparency(img.data);
@@ -311,6 +364,11 @@ self.onmessage = async (e: MessageEvent<JobRequest>) => {
       const { img } = await prepare(job);
       const bitmap = await createImageBitmap(img, { premultiplyAlpha: 'none' });
       self.postMessage({ id: job.id, ok: true, kind: 'reference', bitmap } satisfies JobResponse, [bitmap]);
+      return;
+    }
+    if (job.kind === 'resize') {
+      const resized = await resizeAll(job);
+      self.postMessage(resized, resized.sizes.map((r) => r.img.data.buffer));
       return;
     }
     const out = await run(job);

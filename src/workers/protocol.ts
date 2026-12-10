@@ -3,11 +3,31 @@ import type { OutputFormat, Settings } from '../lib/presets';
 
 export interface JobRequest {
   id: string;
-  /** 'encode' (default) optimises; 'reference' returns the resized, unencoded crop as an ImageBitmap for comparison. */
-  kind?: 'encode' | 'reference';
+  /**
+   * 'encode' (default) optimises; 'reference' returns the resized, unencoded crop as an ImageBitmap for comparison;
+   * 'resize' decodes once and returns the full-size output's pixels plus those of each width in `widths` below it.
+   */
+  kind?: 'encode' | 'reference' | 'resize';
+  widths?: number[];
+  /** 'encode' only: pixels from a 'resize' job, used instead of decoding `file`. */
+  source?: ResizedSource;
   file: Blob;
   inputFormat: InputFormat;
   settings: Settings;
+}
+
+/** One decoded, cropped and resized output, not yet encoded. */
+export interface Resized {
+  img: ImageData;
+  notes: string[];
+}
+
+export interface ResizedSource extends Resized {
+  /** Dimensions of the decoded original. */
+  inWidth: number;
+  inHeight: number;
+  /** Shrink to this size first: a fallback must match a full-size output that target mode made smaller. */
+  size?: { width: number; height: number };
 }
 
 export interface JobSuccess {
@@ -35,6 +55,19 @@ export interface ReferenceSuccess {
   bitmap: ImageBitmap;
 }
 
+export interface ResizeSuccess {
+  id: string;
+  ok: true;
+  kind: 'resize';
+  inWidth: number;
+  inHeight: number;
+  /** Ascending by width; the last is the full-size output. */
+  sizes: Resized[];
+  /** Of the full-size output, for `chooseFormat`. */
+  alpha: boolean;
+  fewColors: boolean;
+}
+
 export interface JobFailure {
   id: string;
   ok: false;
@@ -43,7 +76,7 @@ export interface JobFailure {
   fatal?: boolean;
 }
 
-export type JobResponse = JobSuccess | ReferenceSuccess | JobFailure;
+export type JobResponse = JobSuccess | ReferenceSuccess | ResizeSuccess | JobFailure;
 
 /** Sent once when the worker's script has loaded, so the pool can tell a failed start from a crash during a job. */
 export interface WorkerReady {

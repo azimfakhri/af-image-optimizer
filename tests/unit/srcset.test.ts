@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createOptimizer, type Probe } from '../../src/core';
 import type { JobRequest } from '../../src/workers/protocol';
 import { parseWidths, srcsetHtml, variantWidths } from '../../src/lib/srcset';
@@ -60,17 +60,36 @@ describe('srcsetHtml', () => {
   });
 });
 
-/** Fake encoder worker: a 3000×2000 source, sized by maxWidth/maxHeight; Auto → WebP. `transparent` makes JPEG → PNG. */
-function fakeWorker(transparent = false) {
+/**
+ * Fake encoder worker: a 3000×2000 source; Auto → WebP. `transparent` makes JPEG → PNG. `shrinkTo` is the width target
+ * mode has to shrink the full size to. Every job it's given goes in `jobs`; `hold` leaves encodes unanswered.
+ */
+function fakeWorker({ transparent = false, shrinkTo = Infinity, hold = false } = {}, jobs: JobRequest[] = []) {
+  const px = (width: number, height: number) => ({ img: { width, height, data: new Uint8ClampedArray(4) } as unknown as ImageData, notes: [] });
   return class {
     onmessage: ((e: MessageEvent) => void) | null = null;
     onerror = null;
+    constructor() {
+      queueMicrotask(() => this.onmessage?.({ data: { ready: true } } as MessageEvent));
+    }
     postMessage(job: JobRequest) {
+      jobs.push(job);
       const s = job.settings;
-      const width = Math.min(s.maxWidth ?? 3000, 3000);
-      const height = s.fit === 'cover' && s.maxHeight ? s.maxHeight : Math.round((width * 2) / 3);
-      const format = s.format === 'auto' ? 'webp' : s.format === 'jpeg' && transparent ? 'png' : s.format;
-      const res = { id: job.id, ok: true, kind: 'encode', buffer: new ArrayBuffer(width), format, inWidth: 3000, inHeight: 2000, width, height, fallback: false, notes: [], ms: 1 };
+      let res: object;
+      if (job.kind === 'resize') {
+        const width = Math.min(s.maxWidth ?? 3000, 3000);
+        const height = s.fit === 'cover' && s.maxHeight ? s.maxHeight : Math.round((width * 2) / 3);
+        const sizes = variantWidths(width, job.widths).map((w) => px(w, Math.round((w * height) / width)));
+        res = { id: job.id, ok: true, kind: 'resize', inWidth: 3000, inHeight: 2000, sizes, alpha: transparent, fewColors: transparent };
+      } else {
+        if (hold) return;
+        const { img, size } = job.source!;
+        const from = size ?? img;
+        const width = Math.min(from.width, shrinkTo);
+        const height = Math.round((from.height * width) / from.width);
+        const format = s.format === 'auto' ? 'webp' : s.format === 'jpeg' && transparent ? 'png' : s.format;
+        res = { id: job.id, ok: true, kind: 'encode', buffer: new ArrayBuffer(width), format, inWidth: 3000, inHeight: 2000, width, height, fallback: false, notes: [], ms: 1 };
+      }
       queueMicrotask(() => this.onmessage?.({ data: res } as MessageEvent));
     }
     terminate() {}
@@ -82,8 +101,8 @@ const file = new File([new Uint8Array(10)], 'my photo.jpg');
 const names = (rs: { file: File }[]) => rs.map((r) => r.file.name);
 
 describe('optimizer.srcset', () => {
-  const make = (transparent = false) => {
-    const W = fakeWorker(transparent);
+  const make = (transparent = false, options: Parameters<typeof fakeWorker>[0] = {}, jobs: JobRequest[] = []) => {
+    const W = fakeWorker({ transparent, ...options }, jobs);
     return createOptimizer({ workerFactory: () => new W() as unknown as Worker });
   };
   it('exports each width below the full size, named by width, in one format', async () => {
@@ -107,5 +126,27 @@ describe('optimizer.srcset', () => {
     const t = await make(true).srcset(file, { format: 'png', srcset: [600], srcsetFallback: true }, { probe: info });
     expect(t.fallback).toBeUndefined();
     expect(t.variants.every((v) => v.format === 'png')).toBe(true);
+  });
+  it('decodes once, then encodes every width of both sets from pixels', async () => {
+    const jobs: JobRequest[] = [];
+    await make(false, {}, jobs).srcset(file, { maxWidth: 1600, srcset: [600, 1200], srcsetFallback: true }, { probe: info });
+    expect(jobs.filter((j) => !j.source).map((j) => j.kind)).toEqual(['resize']);
+    expect(jobs.filter((j) => j.source)).toHaveLength(6);
+  });
+  it('target mode: widths and the fallback follow a full size that had to shrink', async () => {
+    const r = await make(false, { shrinkTo: 1000 }).srcset(file, { maxWidth: 1600, format: 'webp', mode: 'target', targetKB: 20, srcset: [600, 950, 1200], srcsetFallback: true }, { probe: info });
+    expect(r.variants.map((v) => v.width)).toEqual([600, 1000]);
+    expect(r.fallback!.map((v) => v.width)).toEqual([600, 1000]);
+  });
+  it('cancels every width', async () => {
+    const jobs: JobRequest[] = [];
+    const ctl = new AbortController();
+    const run = make(false, { hold: true }, jobs).srcset(file, { maxWidth: 1600, srcset: [600, 1200] }, { probe: info, signal: ctl.signal });
+    await vi.waitFor(() => expect(jobs.some((j) => j.source)).toBe(true));
+    ctl.abort();
+    await expect(run).rejects.toMatchObject({ code: 'cancelled' });
+    const started = jobs.length;
+    await new Promise((done) => setTimeout(done, 10));
+    expect(jobs).toHaveLength(started);
   });
 });

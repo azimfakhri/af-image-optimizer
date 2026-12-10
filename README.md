@@ -173,7 +173,7 @@ r.fallback; // the same widths as JPEG
 r.html({ sizes: '(min-width: 800px) 50vw, 100vw', alt: 'A cat', base: '/img/' }); // <picture>…</picture>
 ```
 
-Widths at or above the full-size output (or within 10% of it) are skipped; images are never upscaled. Every width keeps the same crop and format as the full-size output. One pool job per width.
+Widths at or above the full-size output (or within 10% of it) are skipped; images are never upscaled. Every width keeps the same crop and format as the full-size output. The image is decoded once and resized once per width, then the widths are encoded in parallel.
 
 **Bundler notes**
 - The encoder worker is loaded with `new URL(..., import.meta.url)`, which Vite and webpack 5 handle out of the box (other bundlers need equivalent asset support). In SSR frameworks, call it only on the client.
@@ -326,7 +326,6 @@ Netlify, Cloudflare Pages and GitHub Pages also work: build with `npm run build`
 Everything below keeps the same rule: image data never leaves your device. Suggestions and votes are welcome in [issues](https://github.com/azimfakhri/af-image-optimizer/issues).
 
 **Next**
-- Faster responsive export: decode and crop each image once for all widths ([#10](https://github.com/azimfakhri/af-image-optimizer/issues/10))
 - Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/af-image-optimizer/issues/23))
 - Blurred placeholders (LQIP) in the generated `<img srcset>` / `<picture>` HTML ([#24](https://github.com/azimfakhri/af-image-optimizer/issues/24))
 
