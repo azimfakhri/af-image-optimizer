@@ -169,7 +169,8 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
             format: x.format,
             variants: x.variants.map((v) => ({ file: v.file, path: dir + v.file.name, width: v.width, height: v.height })),
           })),
-          html: (sizes: string) => set.html({ sizes }),
+          // Paths relative to the export root (ZIP / Save to folder), so files from a picked folder keep their subfolder.
+          html: (sizes: string) => set.html({ sizes, base: dir.split('/').map(encodeURIComponent).join('/') }),
         }),
       };
       dispatch({ type: 'patch', id: it.id, patch: { status: 'done', result } });

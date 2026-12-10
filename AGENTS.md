@@ -71,7 +71,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
 - jSquash packages must stay in `optimizeDeps.exclude` in `vite.config.ts`, because they load `.wasm` via `import.meta.url`.
 - `store.ts` keeps one AbortController per item; results from superseded runs are dropped.
-- **Srcset:** the current settings' output is the largest variant; smaller widths reuse its crop (`variantSettings`). Variants are named by actual width (`-600w`). The srcset config lives in the store, not in `Settings`, so it survives preset switches and isn't exposed to embeds.
+- **Srcset:** the current settings' output is the largest variant; smaller widths reuse its crop (`variantSettings`). Variants are named by actual width (`-600w`), all in the full-size output's format; widths not smaller in bytes than a wider one are dropped. Output names are reserved per folder when files are added (`reserveName`), and snippet paths are relative to the export root (subfolder included), so the HTML matches the ZIP. The srcset config lives in the store, not in `Settings`, so it survives preset switches and isn't exposed to embeds.
 - The worker URL comes from `?worker&url`; `startWorker()` wraps cross-origin URLs (CDN) in a same-origin blob shim. The library build uses `base: './'` so the URL is `import.meta.url`-relative and the WASM is inlined.
 - Keep the CSP in `vercel.json` working: no inline scripts in HTML (use `type="module"`, which Vite bundles), no third-party origins.
 - All runtime code is bundled into the package, so dependencies live in devDependencies.

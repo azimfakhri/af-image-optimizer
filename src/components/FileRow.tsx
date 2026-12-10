@@ -45,8 +45,8 @@ function Snippet({ r, sizes, name }: { r: Result; sizes: string; name: string })
 
 async function downloadResult(r: Result) {
   if (!r.sets) return download(r.blob, r.blob.name);
-  const files = resultFiles(r).map((f) => ({ ...f, path: f.path.slice(f.path.lastIndexOf('/') + 1) }));
-  download(await buildZip(files), `${baseName(r.blob.name).replace(/-\d+w$/, '')}-srcset.zip`);
+  // Paths keep the picked subfolder, matching the HTML snippet and Download all.
+  download(await buildZip(resultFiles(r)), `${baseName(r.blob.name).replace(/-\d+w$/, '')}-srcset.zip`);
 }
 
 export const FileRow = memo(function FileRow({ item, sizes, onRemove, onCompare, onRetry }: Props) {

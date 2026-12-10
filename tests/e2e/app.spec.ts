@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import { addFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, near, output, row, selectPreset, test } from './helpers.ts';
@@ -200,6 +200,24 @@ test('exports responsive sizes with an <img srcset> snippet', async ({ page }) =
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all (ZIP)' }).click()]);
   const files = unzipSync(new Uint8Array(await readFile(await dl.path())));
   expect(Object.keys(files).sort()).toEqual(['landscape-1200w.webp', 'landscape-1600w.webp', 'landscape-600w.webp']);
+});
+
+test('srcset snippet and row ZIP keep the picked subfolder', async ({ page, browserName }, info) => {
+  test.skip(browserName !== 'chromium', 'directory upload via setInputFiles');
+  const dir = info.outputPath('my trip');
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(fixture('landscape.jpg'), `${dir}/landscape.jpg`);
+  await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
+  await page.getByLabel('Srcset widths').fill('600');
+  await page.getByLabel('Srcset widths').press('Enter');
+  await page.locator('input[webkitdirectory]').setInputFiles(dir);
+  await output(page, 'landscape.jpg');
+  const r = row(page, 'landscape.jpg');
+  await r.getByText('HTML', { exact: true }).click();
+  await expect(r.getByLabel('HTML for my trip/landscape.jpg')).toHaveValue(/src="my%20trip\/landscape-1600w\.webp" srcset="my%20trip\/landscape-600w\.webp 600w, /);
+  const [dl] = await Promise.all([page.waitForEvent('download'), r.getByRole('button', { name: /^Download / }).click()]);
+  const files = Object.keys(unzipSync(new Uint8Array(await readFile(await dl.path()))));
+  expect(files.sort()).toEqual(['my trip/landscape-1600w.webp', 'my trip/landscape-600w.webp']);
 });
 
 test('srcset widths apply on blur, not while typing', async ({ page }) => {
