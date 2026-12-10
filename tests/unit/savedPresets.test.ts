@@ -80,8 +80,8 @@ describe('preset files', () => {
 
   it.each([
     ['not JSON', 'nope', /valid JSON/],
-    ['another file', '{"a":1}', /isn't an AF Image Optimizer/],
-    ['null', 'null', /isn't an AF Image Optimizer/],
+    ['another file', '{"a":1}', /isn't a MinAF/],
+    ['null', 'null', /isn't a MinAF/],
     ['a newer version', file([], { version: 2 }), /different version/],
     ['a built-in name', file([{ name: 'Custom', settings: base }]), /built-in/],
     ['a missing name', file([{ settings: base }]), /no name/],

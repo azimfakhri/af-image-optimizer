@@ -21,7 +21,7 @@ describe('installHelp', () => {
     expect(installHelp(UA.mac, 0).steps.join(' ')).toMatch(/Add to Dock/);
   });
   it('uses the menu in Chrome and on Android', () => {
-    expect(installHelp(UA.chrome).steps.join(' ')).toMatch(/Install AF Image Optimizer/);
+    expect(installHelp(UA.chrome).steps.join(' ')).toMatch(/Install MinAF/);
     expect(installHelp(UA.chromeAndroid).steps.join(' ')).toMatch(/Install app/);
     expect(installHelp(UA.firefoxAndroid).steps.join(' ')).toMatch(/Install/);
   });

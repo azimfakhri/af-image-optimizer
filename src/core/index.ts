@@ -1,7 +1,7 @@
 /**
  * Framework-free API. Used by the app, the npm library, the web component and the input enhancer.
  *
- *   import { optimize } from 'af-image-optimizer';
+ *   import { optimize } from 'min-af';
  *   const r = await optimize(file, { preset: 'og' });
  *   upload(r.file);
  */

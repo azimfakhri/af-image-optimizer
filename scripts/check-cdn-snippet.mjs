@@ -10,7 +10,7 @@ const readme = readFileSync('README.md', 'utf8');
 const hash = `sha384-${createHash('sha384').update(readFileSync('dist-lib/element.js')).digest('base64')}`;
 
 const problems = [];
-const pinned = [...readme.matchAll(/cdn\.jsdelivr\.net\/npm\/af-image-optimizer(@[^/]+)?\//g)].map((m) => m[1] ?? 'unpinned');
+const pinned = [...readme.matchAll(/cdn\.jsdelivr\.net\/npm\/min-af(@[^/]+)?\//g)].map((m) => m[1] ?? 'unpinned');
 if (!pinned.length) problems.push('README has no CDN snippets');
 for (const p of pinned) if (p !== `@${version}`) problems.push(`README CDN snippet is ${p}, expected @${version}`);
 if (!readme.includes(`integrity="${hash}"`)) problems.push(`README integrity should be ${hash}`);

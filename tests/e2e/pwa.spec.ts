@@ -64,7 +64,7 @@ function release(site: string) {
     expect(after).not.toBe(before);
     writeFileSync(join(site, name), after);
   };
-  edit('index.html', (s) => s.replace('>AF Image Optimizer</h1>', '>AF Image Optimizer next</h1>'));
+  edit('index.html', (s) => s.replace('>MinAF</h1>', '>MinAF next</h1>'));
   edit('sw.js', (s) => s.replace(/const VERSION = "[^"]+"/, 'const VERSION = "next"'));
 }
 
@@ -75,7 +75,7 @@ test('after one visit every format works offline, including a reload', async ({ 
   await installed(page);
   network.up = false;
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'AF Image Optimizer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'MinAF' })).toBeVisible();
 
   await addFiles(page, ['landscape.jpg', 'logo-transparent.png', 'landscape.heic']);
   expect(isWebp(await output(page, 'landscape.jpg'))).toBe(true);
@@ -157,7 +157,7 @@ test('a release shows at once online, then takes over offline once old pages clo
   // Network first: the new page, while the old service worker stays in charge.
   await page.goto('/');
   const heading = page.getByRole('heading', { level: 1 });
-  await expect(heading).toHaveText('AF Image Optimizer next');
+  await expect(heading).toHaveText('MinAF next');
   await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.ready;
     await reg.update();
@@ -168,7 +168,7 @@ test('a release shows at once online, then takes over offline once old pages clo
   // Still the old version's matching files if the connection drops now.
   network.up = false;
   await page.reload();
-  await expect(heading).toHaveText('AF Image Optimizer');
+  await expect(heading).toHaveText('MinAF');
   network.up = true;
 
   // Closing the last old page lets the new version activate and remove the old files.
@@ -178,7 +178,7 @@ test('a release shows at once online, then takes over offline once old pages clo
   await expect.poll(() => cacheNames(next), { timeout: 60_000 }).toEqual(['af-image-optimizer-next']);
   network.up = false;
   await next.reload();
-  await expect(next.getByRole('heading', { level: 1 })).toHaveText('AF Image Optimizer next');
+  await expect(next.getByRole('heading', { level: 1 })).toHaveText('MinAF next');
 });
 
 test('a failed update keeps the working version', async ({ page, site, network }) => {
@@ -208,7 +208,7 @@ test('a failed update keeps the working version', async ({ page, site, network }
 
   network.up = false;
   await page.reload();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('AF Image Optimizer');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('MinAF');
   expect(await cacheNames(page)).toEqual(expect.arrayContaining(before));
 });
 
@@ -296,7 +296,7 @@ test('Install app stays hidden after a reload, until the browser offers it again
   await page.goto('/');
   await page.evaluate(() => dispatchEvent(new Event('appinstalled')));
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'AF Image Optimizer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'MinAF' })).toBeVisible();
   await expect(page.locator('summary', { hasText: 'Install app' })).toHaveCount(0);
 
   await page.evaluate(() => {

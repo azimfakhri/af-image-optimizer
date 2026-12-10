@@ -9,8 +9,8 @@ import { resolve } from 'node:path';
 const ROOT = resolve(import.meta.dirname, '..');
 const SOURCE = `data:image/jpeg;base64,${readFileSync(resolve(ROOT, 'docs/logo-source.jpeg')).toString('base64')}`;
 // Where the mark sits in the source (above the wording), and the whole logo without the empty space around it.
-const MARK_AREA = { x: 300, y: 300, w: 420, h: 240 };
-const LOGO_AREA = { x: 130, y: 310, w: 764, h: 370 };
+const MARK_AREA = { x: 530, y: 180, w: 335, h: 255 };
+const LOGO_AREA = { x: 455, y: 170, w: 500, h: 425 };
 
 // Icon sizes: [file, size, corner radius, background, share of the width the mark fills].
 // The maskable icon's mark stays inside its safe zone, because Android can crop the edges.

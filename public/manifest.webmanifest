@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "AF Image Optimizer",
-  "short_name": "AF Optimizer",
+  "name": "MinAF",
+  "short_name": "MinAF",
   "description": "Compress images on your device. Nothing is uploaded.",
   "start_url": "/",
   "scope": "/",
