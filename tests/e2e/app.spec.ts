@@ -84,6 +84,72 @@ test('AVIF keeps transparency', async ({ page }) => {
   expect(o.pixels[1][3]).toBe(255);
 });
 
+test('AVIF at a fixed quality', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
+  await page.getByLabel('Quality', { exact: true }).fill('40');
+  await addFiles(page, ['landscape.jpg']);
+  const o = await output(page, 'landscape.jpg');
+  expect(isAvif(o)).toBe(true);
+  await expect(row(page, 'landscape.jpg')).toContainText('q40');
+});
+
+test('AVIF in target mode stays under the size', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await page.getByRole('radio', { name: 'Target size', exact: true }).click();
+  await page.getByLabel('Target size in KB').fill('40');
+  await addFiles(page, ['landscape.jpg']);
+  const o = await output(page, 'landscape.jpg');
+  expect(isAvif(o)).toBe(true);
+  expect(o.size).toBeLessThanOrEqual(40 * 1024);
+});
+
+test('AVIF smart mode falls back to fixed quality when the browser cannot decode AVIF', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'routes the worker script');
+  // Make createImageBitmap reject AVIF inside the encoder worker only (the page can still show the result).
+  await page.route(/encoder\.worker-[\w-]+\.js$/, async (route) => {
+    const res = await route.fetch();
+    const shim =
+      'const __cib = self.createImageBitmap.bind(self);' +
+      "self.createImageBitmap = (src, ...a) => src instanceof Blob && src.type === 'image/avif' ? Promise.reject(new DOMException('no AVIF', 'InvalidStateError')) : __cib(src, ...a);\n";
+    await route.fulfill({ response: res, body: shim + (await res.text()) });
+  });
+  await page.goto('/');
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.jpg']);
+  const o = await output(page, 'landscape.jpg');
+  expect(isAvif(o)).toBe(true);
+  const r = row(page, 'landscape.jpg');
+  await expect(r).toContainText("This browser can't display AVIF: saved at quality 55");
+  await expect(r).not.toContainText('SSIM');
+});
+
+test('HEIC to AVIF', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.heic']);
+  const o = await output(page, 'landscape.heic', [[0.05, 0.05]]);
+  expect(isAvif(o)).toBe(true);
+  expect([o.width, o.height]).toEqual([1600, 1066]);
+  expect(near(o.pixels[0], [255, 0, 0])).toBe(true);
+});
+
+test('an AVIF original is never returned, even when re-encoding makes it bigger', async ({ page }) => {
+  // Make a small AVIF with the app, then re-encode it at a high fixed quality.
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const src = await row(page, 'landscape.jpg').locator('img').getAttribute('src');
+  const avif = Buffer.from(await page.evaluate(async (u) => [...new Uint8Array(await (await fetch(u!)).arrayBuffer())], src));
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
+  await page.getByLabel('Quality', { exact: true }).fill('95');
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'small.avif', mimeType: 'image/avif', buffer: avif });
+  const o = await output(page, 'small.avif');
+  expect(isAvif(o)).toBe(true);
+  expect(o.size).toBeGreaterThan(avif.length);
+  await expect(row(page, 'small.avif')).toContainText('Output is larger than the original.');
+});
+
 test('never returns a bigger file', async ({ page }) => {
   await addFiles(page, ['already-small.webp']);
   const o = await output(page, 'already-small.webp');
@@ -276,6 +342,34 @@ test('srcset keeps one format per set for a flat transparent logo', async ({ pag
   const [dl] = await Promise.all([page.waitForEvent('download'), r.getByRole('button', { name: /^Download / }).click()]);
   const files = Object.keys(unzipSync(new Uint8Array(await readFile(await dl.path()))));
   expect(files.sort()).toEqual([...new Set(names)].sort());
+});
+
+test('srcset with AVIF and a JPEG fallback', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
+  await page.getByRole('checkbox', { name: /JPEG fallback/ }).check();
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const r = row(page, 'landscape.jpg');
+  await expect(r).toContainText(/AVIF: 600w .* · 1200w .* · 1600w/);
+  await expect(r).toContainText(/JPEG: 600w .* · 1200w .* · 1600w/);
+  await r.getByText('HTML', { exact: true }).click();
+  const html = (await r.getByLabel('HTML for landscape.jpg').inputValue()).split('\n');
+  expect(html[1]).toBe('  <source type="image/avif" srcset="landscape-600w.avif 600w, landscape-1200w.avif 1200w, landscape-1600w.avif 1600w" sizes="100vw">');
+  expect(html[2]).toMatch(/^ {2}<img src="landscape-1600w\.jpg" srcset="landscape-600w\.jpg 600w, /);
+});
+
+test('srcset in target mode keeps every width under the size', async ({ page }) => {
+  await selectPreset(page, 'Form upload');
+  await page.getByRole('checkbox', { name: /Responsive sizes/ }).check();
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const r = row(page, 'landscape.jpg');
+  await expect(r).toContainText(/JPEG: 600w .* · 1200w/);
+  const [dl] = await Promise.all([page.waitForEvent('download'), r.getByRole('button', { name: /^Download / }).click()]);
+  const files = unzipSync(new Uint8Array(await readFile(await dl.path())));
+  expect(Object.keys(files).sort()).toEqual(['landscape-1200w.jpg', 'landscape-600w.jpg']);
+  for (const f of Object.values(files)) expect(f.length).toBeLessThanOrEqual(100 * 1024);
 });
 
 test('srcset with JPEG fallback builds a <picture> and keeps the crop', async ({ page }) => {
