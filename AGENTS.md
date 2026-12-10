@@ -37,7 +37,7 @@ src/
   workers/heic.ts            lazy libheif decoder for browsers without native HEIC (LGPL, separate chunk)
   workers/avif.ts            lazy single-threaded libavif encoder (separate chunk)
   lib/
-    detectFormat.ts          magic-byte sniffing (JPEG/PNG/WebP/AVIF/HEIC; rejects animated WebP, GIF)
+    detectFormat.ts          magic-byte sniffing (JPEG/PNG/WebP/AVIF/HEIC; rejects GIF and animated WebP, PNG, AVIF)
     presets.ts               preset definitions; Settings type
     geometry.ts              inside/cover crop, minAspect/maxAspect clamp, crop position, never upscales
     params.ts                kebab-case settings for web component attributes and iframe URL params
@@ -64,7 +64,8 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Never upscale.** For fixed-ratio presets with a small source, crop at the largest size the source allows and add a note.
 - **Canvas limit:** keep every canvas at or under 16,777,216 px (the iOS Safari cap); larger crops are shrunk by the browser first, then Lanczos3.
 - **Transparency** comes from scanning pixels, not from the file having an alpha channel. With alpha: ≤256 colours → oxipng PNG (lossless palette), otherwise WebP with alpha.
-- **Never bigger:** return the original (metadata stripped, `lib/strip.ts`: JPEG, PNG, WebP) only when its dimensions and format already match the output. Never strip a JPEG, PNG or WebP whose EXIF orientation is not 1. Strippers are allowlists: keep only image data and colour information, cut everything after the end of the image, and return null for a file they can't follow. AVIF has no stripper, so an AVIF original is never returned (it would keep its EXIF/GPS). In target mode, the size cap is `min(target, original size)`.
+- **Never bigger:** return the original (metadata stripped, `lib/strip.ts`: JPEG, PNG, WebP) only when its dimensions and format already match the output. Never strip a JPEG, PNG or WebP whose EXIF orientation is not 1. Strippers are allowlists: keep only image data and colour information, cut everything after the end of the image, and return null for a file they can't follow. AVIF has no stripper, so an AVIF original is never returned (it would keep its EXIF/GPS). In target mode: a file already under the target, with matching dimensions and format, is returned stripped; otherwise the cap is `min(target, original size)`, widened to the target before any downscaling when the original can't be beaten. Never downscale a file that's already under the target just to beat its own size.
+- **PNG in target mode:** lossless, so there's nothing to search. Under Auto it's kept if it fits, otherwise WebP. An explicit `format: 'png'` that doesn't fit the target is an error, never a silent overshoot.
 - **WebP:** searches use method 4; the final encode uses method 6.
 - **AVIF:** opt-in format only (not used by Auto). Searches use speed 8, the final encode speed 6; quality ranges per format in `QUALITY_RANGE` (`lib/search.ts`). Import the single-threaded codec directly (`src/workers/avif.ts`), not `@jsquash/avif/encode`, which would bundle the unused multithreaded WASM. Keep it behind a dynamic `import()`: the npm build inlines its ~3.5 MB WASM. When bumping `@jsquash/avif`, update the libavif/libaom versions in THIRD_PARTY_NOTICES.md.
 - **Embedding:** never promise "not uploaded" once `onUse` hands the files to a host (`privacyNote` in `App.tsx`). A web component takes only pastes aimed at it, because the page isn't ours.

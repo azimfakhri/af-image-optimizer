@@ -61,7 +61,7 @@ The server's only job is to serve static files once: about 1.5 MB of JS and WASM
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
 - Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file.
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
-- Format detection from file bytes, so `.jfif` and renamed files are handled. Animated WebP and GIF are rejected with a message.
+- Format detection from file bytes, so `.jfif` and renamed files are handled. Animated images (GIF, WebP, PNG, AVIF) are rejected with a message.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox load a libheif WebAssembly decoder (about 700 KB gzipped) only when you add a HEIC file.
 - Transparency detection by scanning pixels: few colours → lossless palette PNG, otherwise WebP with alpha.
 - **Responsive sizes:** also export 600/1200/1800/2400 px variants (below the preset size, same crop) plus a ready `<img srcset>`, or a `<picture>` with a JPEG fallback, to copy.
@@ -109,7 +109,7 @@ await optimize(file, { maxAspect: '16:9', cropPosition: 'left' }); // trim panor
 | `mode` | `smart` (SSIM search), `fixed`, `target` |
 | `quality` | 30–100 (fixed mode); AVIF 10–100, its scale runs lower: 50–60 is typical |
 | `ssimTarget` | e.g. `0.97`, `0.98`, `0.99` (smart mode) |
-| `targetKB` | size cap (target mode) |
+| `targetKB` | size cap (target mode). A file already under it, with the right size and format, is kept with its metadata removed. Under Auto, a transparent image too large as PNG becomes WebP; `format: 'png'` that can't fit is an error |
 | `suffix` | appended to the output name, e.g. `-1600w` |
 | `srcset` | widths for `optimizer.srcset()`, default `[600, 1200, 1800, 2400]`, at most 12; in `enhance()`, turns on responsive export |
 | `srcsetFallback` | `true`: also export every width as JPEG for a `<picture>` fallback (skipped when the output is already JPEG or needs transparency) |
