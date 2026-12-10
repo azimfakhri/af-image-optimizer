@@ -49,7 +49,7 @@ Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC), whole folders, or paste f
 All the work happens on the **user's device**, inside their browser:
 
 1. **Decode** with the browser's built-in decoder (libheif for HEIC where the browser can't). EXIF orientation is applied. The browser is asked to convert colours to sRGB; accuracy for wide-gamut photos isn't verified yet ([#26](https://github.com/azimfakhri/af-image-optimizer/issues/26)).
-2. **Resize** to the preset size with Lanczos3 (WebAssembly). Images are never upscaled; fixed-ratio presets are centre-cropped.
+2. **Resize** to the preset size with Lanczos3 (WebAssembly). Images are never upscaled; fixed-ratio presets are cropped, keeping the centre unless you choose another side.
 3. **Encode** with MozJPEG, libwebp (method 6), libavif (AVIF, opt-in) or oxipng, all compiled to WebAssembly and running in a pool of Web Workers so the page stays responsive.
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
 5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match; JPEG, PNG and WebP, not AVIF). Only image data and colour information stay: EXIF, XMP, C2PA, embedded previews and anything after the end of the image are dropped.
@@ -82,7 +82,7 @@ The embed, web component and npm package don't use any of this.
 - Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file.
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
 - Format detection from file bytes, so `.jfif` and renamed files are handled. Animated images (GIF, WebP, PNG, AVIF) are rejected with a message.
-- **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox load a libheif WebAssembly decoder (about 700 KB gzipped) only when you add a HEIC file.
+- **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox use a libheif WebAssembly decoder (about 700 KB gzipped). The site downloads it in the background for offline use; integrations load it only when someone adds a HEIC file.
 - Transparency detection by scanning pixels: few colours → lossless palette PNG, otherwise WebP with alpha.
 - **Saved presets:** save your settings as a named preset, and move them to another browser with JSON export and import. They stay in your browser's storage on [the site](https://af-image-optimizer.vercel.app). Site only: not in the web component, iframe embed or npm package ([why](#saved-presets-are-site-only)).
 - **Responsive sizes:** also export 600/1200/1800/2400 px variants (below the preset size, same crop) plus a ready `<img srcset>`, or a `<picture>` with a JPEG fallback, to copy.
@@ -173,7 +173,7 @@ r.fallback; // the same widths as JPEG
 r.html({ sizes: '(min-width: 800px) 50vw, 100vw', alt: 'A cat', base: '/img/' }); // <picture>…</picture>
 ```
 
-Widths at or above the full-size output (or within 10% of it) are skipped; images are never upscaled. Every width keeps the same crop and format as the full-size output. One pool job per width.
+Widths at or above the full-size output (or within 10% of it) are skipped; images are never upscaled. Every width keeps the same crop and format as the full-size output. The image is decoded once and resized once per width, then the widths are encoded in parallel.
 
 **Bundler notes**
 - The encoder worker is loaded with `new URL(..., import.meta.url)`, which Vite and webpack 5 handle out of the box (other bundlers need equivalent asset support). In SSR frameworks, call it only on the client.
@@ -217,7 +217,7 @@ Always pin a version: an unpinned URL runs whatever is published next, on your s
 |---|---|
 | `preset` | any preset id (initial selection) |
 | `theme` | `light`, `dark`, or omit to follow the OS |
-| `view` | `simple` or `advanced` (default): the starting settings view. Users can switch. Changing it later has no effect |
+| `view` | `simple` or `advanced` (default): the starting settings view. Users can switch. Changing it later has no effect. Not in 0.5.1: needs the next release |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the library options (kebab-case). Stay fixed when the user switches preset. Invalid values are ignored with a console warning |
 | `srcset-widths`, `srcset-fallback` | responsive export, e.g. `srcset-widths="600,1200" srcset-fallback="true"`. `detail.files` then holds every variant; each result gets `variants` (File[]) and `html` |
 | `srcset-sizes` | initial `sizes` for `html` (default `100vw`); the user can change it in the panel. `html` uses bare file names, matching `files` |
@@ -326,9 +326,8 @@ Netlify, Cloudflare Pages and GitHub Pages also work: build with `npm run build`
 Everything below keeps the same rule: image data never leaves your device. Suggestions and votes are welcome in [issues](https://github.com/azimfakhri/af-image-optimizer/issues).
 
 **Next**
-- Faster responsive export: decode and crop each image once for all widths ([#10](https://github.com/azimfakhri/af-image-optimizer/issues/10))
-- Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/af-image-optimizer/issues/23))
 - Blurred placeholders (LQIP) in the generated `<img srcset>` / `<picture>` HTML ([#24](https://github.com/azimfakhri/af-image-optimizer/issues/24))
+- Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/af-image-optimizer/issues/23))
 
 **Ideas**
 - Correct colour for wide-gamut photos (Display P3, Adobe RGB → sRGB) ([#26](https://github.com/azimfakhri/af-image-optimizer/issues/26))

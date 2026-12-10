@@ -118,6 +118,24 @@ const job = (id: string) => ({ id, file: new Blob(), inputFormat: 'jpeg', settin
 const busy = () => FakeWorker.all.filter((w) => w.job && !w.terminated).map((w) => w.job!.id);
 
 describe('Pool', () => {
+  it('reports a job that cannot be sent, and carries on', async () => {
+    FakeWorker.all = [];
+    let fail = true;
+    class Full extends FakeWorker {
+      postMessage(j: JobRequest) {
+        if (fail) throw new RangeError('Array buffer allocation failed');
+        super.postMessage(j);
+      }
+    }
+    const pool = new Pool({ concurrency: 1, workerFactory: () => new Full() as unknown as Worker });
+    const first = pool.run(job('a'), 1).catch((e: unknown) => ({ threw: String(e) }));
+    const outcome = await Promise.race([first, new Promise((done) => setTimeout(() => done('never settled'), 50))]);
+    expect(outcome).toMatchObject({ ok: false, error: OUT_OF_MEMORY });
+    fail = false;
+    void pool.run(job('b'), 1);
+    expect(busy()).toEqual(['b']);
+  });
+
   it('starts one worker at a time', () => {
     FakeWorker.all = [];
     const pool = new Pool({ concurrency: 3, budgetMP: 500, workerFactory: () => new FakeWorker() as unknown as Worker });
