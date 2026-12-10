@@ -186,6 +186,7 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           <label className="flex items-center gap-2 text-sm">
             Under
             <input
+              aria-label="Target size in KB"
               className="input w-24"
               inputMode="numeric"
               value={s.targetKB}
