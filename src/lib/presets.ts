@@ -1,3 +1,4 @@
+import { QUALITY_RANGE } from './search';
 import type { CropPosition, Fit } from './geometry';
 
 export type OutputFormat = 'jpeg' | 'webp' | 'png' | 'avif';
@@ -79,9 +80,12 @@ export const PRESETS: Preset[] = [
 
 export const DEFAULT_PRESET_ID = 'content';
 
-/** Fixed-quality bounds. AVIF's scale runs lower than JPEG/WebP's (~55 ≈ JPEG/WebP 80). */
+/**
+ * Quality slider bounds. They start where target mode's search does, so any quality the encoder picks can be shown.
+ * AVIF's scale runs lower than JPEG/WebP's (~55 ≈ JPEG/WebP 80).
+ */
 export function qualityRange(format: FormatChoice | undefined): [number, number] {
-  return format === 'avif' ? [20, 100] : [40, 100];
+  return [QUALITY_RANGE[format === 'avif' ? 'avif' : 'jpeg'].target[0], 100];
 }
 
 const AVIF_OFFSET = 25;

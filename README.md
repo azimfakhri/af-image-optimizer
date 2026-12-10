@@ -107,7 +107,7 @@ await optimize(file, { maxAspect: '16:9', cropPosition: 'left' }); // trim panor
 | `cropPosition` | part kept when cropping: `center` (default) `top` `bottom` `left` `right` |
 | `format` | `auto` `jpeg` `webp` `png` `avif` (smallest files, but encoding takes several times longer) |
 | `mode` | `smart` (SSIM search), `fixed`, `target` |
-| `quality` | 40–100 (fixed mode); AVIF's scale runs lower, 50–60 is typical |
+| `quality` | 30–100 (fixed mode); AVIF 10–100, its scale runs lower: 50–60 is typical |
 | `ssimTarget` | e.g. `0.97`, `0.98`, `0.99` (smart mode) |
 | `targetKB` | size cap (target mode) |
 | `suffix` | appended to the output name, e.g. `-1600w` |

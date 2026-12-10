@@ -4,7 +4,7 @@ import { settingsFromParams } from '../../src/lib/params';
 import { pastedName, outputName, reserveName, uniquePath } from '../../src/lib/naming';
 import { convertQuality, getPreset, mergeSettings, qualityRange } from '../../src/lib/presets';
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../../src/lib/pixels';
-import { searchSmart, searchTarget } from '../../src/lib/search';
+import { QUALITY_RANGE, searchSmart, searchTarget } from '../../src/lib/search';
 import { ssim, toLuma } from '../../src/lib/ssim';
 import { exifOrientation, stripJpeg, stripPng, stripWebp } from '../../src/lib/strip';
 
@@ -223,11 +223,17 @@ describe('strip', () => {
 });
 
 describe('quality across formats', () => {
+  it('slider bounds cover every quality the searches can pick', () => {
+    for (const f of ['jpeg', 'webp', 'avif'] as const) {
+      const [lo, hi] = qualityRange(f);
+      for (const [a, b] of Object.values(QUALITY_RANGE[f])) expect(a >= lo && b <= hi).toBe(true);
+    }
+  });
   it('converts between the JPEG/WebP and AVIF scales, clamped to the new range', () => {
     expect(convertQuality(80, 'auto', 'avif')).toBe(55);
-    expect(convertQuality(40, 'webp', 'avif')).toBe(20);
+    expect(convertQuality(30, 'webp', 'avif')).toBe(10);
     expect(convertQuality(25, 'avif', 'jpeg')).toBe(50);
-    expect(convertQuality(10, 'avif', 'webp')).toBe(qualityRange('webp')[0]);
+    expect(convertQuality(1, 'avif', 'webp')).toBe(qualityRange('webp')[0]);
     expect(convertQuality(80, 'jpeg', 'webp')).toBe(80);
   });
   it('mergeSettings carries quality on a format change unless quality is set', () => {
