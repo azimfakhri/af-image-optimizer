@@ -11,10 +11,11 @@ import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
 import { getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
+import { MAX_SRCSET_WIDTH, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, srcsetHtml, variantWidths, type SnippetOptions } from '../lib/srcset';
 import { EXT, MIME } from '../workers/protocol';
 
-export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect };
-export type { InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition };
+export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS };
+export type { InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 /** Hard cap on decoded source size (megapixels). */
@@ -103,6 +104,8 @@ export function resolveSettings(opts: OptimizeOptions = {}): Settings {
   const s: Settings = mergeSettings(getPreset(preset ?? 'content').settings, defined);
   if (s.minAspect && s.maxAspect && s.minAspect > s.maxAspect)
     throw new TypeError(`minAspect (${s.minAspect}) is larger than maxAspect (${s.maxAspect}).`);
+  if (s.srcset && (!s.srcset.length || s.srcset.some((w) => !Number.isInteger(w) || w < MIN_SRCSET_WIDTH || w > MAX_SRCSET_WIDTH)))
+    throw new TypeError(`srcset needs whole-number widths ${MIN_SRCSET_WIDTH}–${MAX_SRCSET_WIDTH}, got [${s.srcset.join(', ')}].`);
   return s;
 }
 
@@ -114,8 +117,22 @@ export interface CallOptions {
   probe?: Probe;
 }
 
+export interface SrcsetResult {
+  /** Ascending by width, all in one format; the last is the full-size output. Named `photo-600w.webp`, … */
+  variants: OptimizeResult[];
+  /** JPEG copies of the same widths (`srcsetFallback`), unless the output is JPEG or the image needs transparency. */
+  fallback?: OptimizeResult[];
+  /** `<img srcset>`, or `<picture>` with a `<source>` when there's a fallback. */
+  html(options?: SnippetOptions): string;
+}
+
 export interface Optimizer {
   optimize(file: Blob, options?: OptimizeOptions, call?: CallOptions): Promise<OptimizeResult>;
+  /**
+   * Responsive variants: the full-size output plus each width in `options.srcset` (default 600, 1200, 1800, 2400)
+   * below it, same crop, one pool job per width, and the HTML to use them.
+   */
+  srcset(file: Blob, options?: OptimizeOptions, call?: CallOptions): Promise<SrcsetResult>;
   /** The resized, unencoded crop (what the optimised file is compared against). Caller must close() it. */
   reference(file: Blob, options?: OptimizeOptions, call?: CallOptions): Promise<ImageBitmap>;
   optimizeAll(
@@ -178,6 +195,42 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
         notes: res.notes,
         ms: res.ms,
       };
+    },
+    async srcset(file, options, call = {}) {
+      const s = resolveSettings(options);
+      const name = call.name ?? (file instanceof File ? file.name : 'image');
+      const c: CallOptions = { ...call, name, probe: call.probe ?? (await probe(file)) };
+      const widths = s.srcset ?? SRCSET_WIDTHS;
+
+      /** Every width of `top`'s set, pinned to its format (a downscaled flat logo would otherwise flip PNG → WebP). */
+      const set = async (top: OptimizeResult, base: Settings): Promise<OptimizeResult[]> => {
+        const pinned: OptimizeOptions = { ...base, format: top.format };
+        const smaller = await Promise.all(
+          variantWidths(top.width, widths)
+            .slice(0, -1)
+            // Same crop: aspect limits are ratios; for `cover` the height scales with the width.
+            .map((w) => api.optimize(file, { ...pinned, maxWidth: w, maxHeight: s.fit === 'cover' ? Math.max(1, Math.round((w * top.height) / top.width)) : undefined }, c)),
+        );
+        // Target mode may downscale further, so name by the actual width and drop duplicates.
+        const all = [...smaller, top].filter((r, i, a) => a.findIndex((x) => x.width === r.width) === i);
+        return all.map((r) => ({ ...r, file: new File([r.file], outputName(name, EXT[r.format], `${s.suffix}-${r.width}w`), { type: MIME[r.format] }) }));
+      };
+
+      const full = await api.optimize(file, s, c);
+      const jpeg = mergeSettings(s, { format: 'jpeg' });
+      // The fallback's widths start as soon as its full-size encode is done, alongside the main widths.
+      const [variants, fallback] = await Promise.all([
+        set(full, s),
+        s.srcsetFallback && full.format !== 'jpeg'
+          ? api.optimize(file, { ...jpeg, maxWidth: full.width, maxHeight: full.height }, c).then(
+              // A transparent image asked for as JPEG comes back as PNG/WebP: only a different format is a fallback.
+              (top) => (top.format !== full.format ? set(top, jpeg) : undefined),
+            )
+          : undefined,
+      ]);
+      const source = (rs: OptimizeResult[]) => ({ mime: MIME[rs[0].format], candidates: rs.map((r) => ({ name: r.file.name, width: r.width, height: r.height })) });
+      const sources = fallback ? [source(variants), source(fallback)] : [source(variants)];
+      return { variants, fallback, html: (o) => srcsetHtml(sources, o) };
     },
     async reference(file, options, call = {}) {
       const { res } = await submit('reference', file, options, call);

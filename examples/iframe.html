@@ -14,10 +14,14 @@
       // On your own site, use the hosted instance: https://af-image-optimizer.vercel.app
       const HOST = location.origin;
       const frame = document.getElementById('opt');
-      frame.src = `${HOST}/embed.html?preset=content&origin=${encodeURIComponent(location.origin)}`;
+      // Settings in this page's URL are passed on, e.g. ?srcset-widths=600,1200&srcset-fallback=true
+      const extra = location.search.slice(1);
+      frame.src = `${HOST}/embed.html?preset=content&origin=${encodeURIComponent(location.origin)}${extra ? `&${extra}` : ''}`;
       addEventListener('message', (e) => {
         if (e.origin !== HOST || e.data?.type !== 'af-image-optimizer:files') return;
-        document.getElementById('log').textContent = e.data.files.map((f) => `${f.name}  ${f.size} B`).join('\n');
+        // With srcset-widths, files holds every variant and each result has `html`.
+        const html = e.data.results.map((r) => r.html).filter(Boolean);
+        document.getElementById('log').textContent = [...e.data.files.map((f) => `${f.name}  ${f.size} B`), ...html].join('\n');
       });
     </script>
   </body>

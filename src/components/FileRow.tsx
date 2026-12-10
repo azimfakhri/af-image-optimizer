@@ -1,16 +1,51 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { formatBytes, formatChange } from '../lib/format';
-import { download } from '../lib/zip';
-import type { Item } from '../store';
+import { baseName } from '../lib/naming';
+import { buildZip, download } from '../lib/zip';
+import { resultFiles, type Item, type Result } from '../store';
 
 interface Props {
   item: Item;
+  /** `sizes` attribute for the srcset snippet. */
+  sizes: string;
   onRemove: (id: string) => void;
   onCompare: (id: string) => void;
   onRetry: (id: string) => void;
+  /** Reports a failed download. */
+  onNotice: (message: string) => void;
 }
 
-export const FileRow = memo(function FileRow({ item, onRemove, onCompare, onRetry }: Props) {
+/** Srcset mode: the HTML snippet with a copy button. */
+function SrcsetHtml({ name, html }: { name: string; html: string }) {
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const flash = (state: 'copied' | 'failed') => {
+    setCopy(state);
+    setTimeout(() => setCopy('idle'), 2000);
+  };
+  return (
+    <details className="mt-1 text-xs">
+      <summary className="cursor-pointer text-muted">HTML</summary>
+      <textarea readOnly aria-label={`HTML for ${name}`} className="input mt-1 h-24 w-full font-mono text-xs" value={html} />
+      <button
+        type="button"
+        className="btn mt-1"
+        // The clipboard can be unavailable (insecure context, or a cross-origin frame without clipboard-write).
+        onClick={() => (navigator.clipboard?.writeText(html) ?? Promise.reject()).then(() => flash('copied'), () => flash('failed'))}
+      >
+        {copy === 'copied' ? 'Copied' : 'Copy HTML'}
+      </button>
+      {copy === 'failed' && <span className="ml-2 text-danger">Couldn't copy; select the text above instead.</span>}
+    </details>
+  );
+}
+
+/** One file, or a ZIP of every variant in srcset mode (`photo-srcset.zip`, folders kept like Download all). */
+async function save(r: Result) {
+  if (!r.variants) return download(r.blob, r.blob.name);
+  download(await buildZip(resultFiles(r)), `${baseName(r.blob.name).replace(/-\d+w$/, '')}-srcset.zip`);
+}
+
+export const FileRow = memo(function FileRow({ item, sizes, onRemove, onCompare, onRetry, onNotice }: Props) {
   const r = item.result;
   const busy = item.status === 'detecting' || item.status === 'queued' || item.status === 'processing';
   const done = item.status === 'done' && r;
@@ -46,6 +81,14 @@ export const FileRow = memo(function FileRow({ item, onRemove, onCompare, onRetr
               {r.ssim !== undefined && ` · SSIM ${r.ssim.toFixed(3)}`}
               {r.notes.length > 0 && ` · ${r.notes.join(' ')}`}
             </p>
+            {r.variants && (
+              <>
+                <p className="truncate text-xs text-muted">
+                  {r.variants.length} files: {r.variants.map((f) => `${f.name} ${formatBytes(f.size)}`).join(' · ')}
+                </p>
+                <SrcsetHtml name={item.relativePath} html={r.html!(sizes)} />
+              </>
+            )}
           </>
         )}
       </div>
@@ -55,7 +98,7 @@ export const FileRow = memo(function FileRow({ item, onRemove, onCompare, onRetr
             <button type="button" className="btn" onClick={() => onCompare(item.id)} aria-label={`Compare ${item.relativePath}`}>
               Compare
             </button>
-            <button type="button" className="btn" onClick={() => download(r.blob, r.blob.name)} aria-label={`Download ${r.path}`}>
+            <button type="button" className="btn" onClick={() => save(r).catch((e: unknown) => onNotice(`Couldn't download: ${e instanceof Error ? e.message : String(e)}`))} aria-label={`Download ${r.path}`}>
               Download
             </button>
           </>

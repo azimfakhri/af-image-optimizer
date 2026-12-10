@@ -22,7 +22,7 @@ Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for 
 ## Layout
 ```
 src/
-  core/index.ts              framework-free public API: optimize, createOptimizer, probe, resolveSettings, OptimizeError
+  core/index.ts              framework-free public API: optimize, createOptimizer (optimize, srcset, reference), probe, resolveSettings, OptimizeError
   lib-entry.ts               npm entry "af-image-optimizer" (core + enhance)
   element-entry.ts           npm entry "af-image-optimizer/element" (registers <image-optimizer>)
   integrations/
@@ -43,11 +43,13 @@ src/
     params.ts                kebab-case settings for web component attributes and iframe URL params
     pixels.ts                transparency scan, colour count, chooseFormat
     ssim.ts, search.ts       SSIM on luma; binary searches for smart quality and target size
-    strip.ts                 lossless JPEG/PNG metadata strip (used by the fallback)
+    strip.ts                 lossless JPEG/PNG/WebP metadata strip (used by the fallback)
     pipeline.ts              worker pool: concurrency + megapixel budget, cancellation, CDN-safe worker start
     dimensions.ts            header dimensions (JPEG/PNG/WebP, HEIC/AVIF ispe) for the memory budget
     folderOutput.ts          Save to folder (showDirectoryPicker, Chromium)
-    folderInput.ts, naming.ts, zip.ts, format.ts
+    srcset.ts                responsive widths, parseWidths, <img srcset>/<picture> HTML
+    naming.ts                output names; reserveName keeps same-stem files distinct so ZIP names match the srcset HTML
+    folderInput.ts, zip.ts, format.ts
 tests/unit/                  Vitest tests for lib/ and core
 tests/e2e/                   Playwright tests; global-setup.ts generates synthetic fixtures into tests/e2e/.fixtures
 examples/                    integration demos (built into the site)
@@ -62,9 +64,9 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Never upscale.** For fixed-ratio presets with a small source, crop at the largest size the source allows and add a note.
 - **Canvas limit:** keep every canvas at or under 16,777,216 px (the iOS Safari cap); larger crops are shrunk by the browser first, then Lanczos3.
 - **Transparency** comes from scanning pixels, not from the file having an alpha channel. With alpha: ≤256 colours → oxipng PNG (lossless palette), otherwise WebP with alpha.
-- **Never bigger:** return the original (metadata stripped) only when its dimensions and format already match the output. Never strip a JPEG whose EXIF orientation is not 1. In target mode, the size cap is `min(target, original size)`.
+- **Never bigger:** return the original (metadata stripped, `lib/strip.ts`: JPEG, PNG, WebP) only when its dimensions and format already match the output. Never strip a JPEG or WebP whose EXIF orientation is not 1. AVIF has no stripper, so an AVIF original is never returned (it would keep its EXIF/GPS). In target mode, the size cap is `min(target, original size)`.
 - **WebP:** searches use method 4; the final encode uses method 6.
-- **AVIF:** opt-in format only (not used by Auto). Searches use speed 8, the final encode speed 6; quality ranges per format in `QUALITY_RANGE` (`lib/search.ts`). Import the single-threaded codec directly (`src/workers/avif.ts`), not `@jsquash/avif/encode`, which would bundle the unused multithreaded WASM. Keep it behind a dynamic `import()`: the npm build inlines its ~3.5 MB WASM.
+- **AVIF:** opt-in format only (not used by Auto). Searches use speed 8, the final encode speed 6; quality ranges per format in `QUALITY_RANGE` (`lib/search.ts`). Import the single-threaded codec directly (`src/workers/avif.ts`), not `@jsquash/avif/encode`, which would bundle the unused multithreaded WASM. Keep it behind a dynamic `import()`: the npm build inlines its ~3.5 MB WASM. When bumping `@jsquash/avif`, update the libavif/libaom versions in THIRD_PARTY_NOTICES.md.
 - **Single-threaded WASM only** (no COOP/COEP headers needed). Parallelism comes from the worker pool.
 - **Licensing:** the project is MIT. Do not add GPL dependencies; libimagequant was rejected for this reason. The one LGPL exception is libheif (HEIC): it must stay an unmodified, separate chunk loaded with a dynamic `import()` (`src/workers/heic.ts`), listed in THIRD_PARTY_NOTICES.md with its licence in `licenses/`. Update both when bumping libheif-js.
 - **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
@@ -83,4 +85,4 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.
-Skipped for now: SEO landing pages. Published to npm (0.1.0). HEIC input done. AVIF output done. Phase 2: crop/focal point, srcset/`<picture>` + LQIP export, saved presets, PWA.
+Skipped for now: SEO landing pages. Published to npm (0.3.0). HEIC input done. AVIF output done (unreleased on npm). Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). Phase 2: crop/focal point, LQIP export, saved presets, PWA.

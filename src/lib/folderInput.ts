@@ -46,8 +46,20 @@ export function filesFromInput(list: FileList): Picked[] {
   return Array.from(list).map((file) => ({ file, relativePath: file.webkitRelativePath || file.name }));
 }
 
-/** File picker accept list: extensions are named explicitly because .jfif often has an empty or odd MIME type. */
-export const ACCEPT = [
+const ACCEPTED = [
   '.jpg', '.jpeg', '.jfif', '.jpe', '.pjpeg', '.pjp', '.png', '.webp', '.avif', '.heic', '.heif',
   'image/jpeg', 'image/pjpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif',
-].join(',');
+];
+
+/** File picker accept list: extensions are named explicitly because .jfif often has an empty or odd MIME type. */
+export const ACCEPT = ACCEPTED.join(',');
+
+/**
+ * Whether a file is one we'd try, by MIME type or extension (same list as `ACCEPT`). Only a pre-filter for
+ * passing other files through untouched: the real check is by magic bytes.
+ */
+export function isAcceptedImage(file: { name: string; type: string }): boolean {
+  const name = file.name.toLowerCase();
+  const type = file.type.toLowerCase();
+  return ACCEPTED.some((a) => (a.startsWith('.') ? name.endsWith(a) : type === a));
+}

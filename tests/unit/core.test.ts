@@ -71,6 +71,10 @@ describe('resolveSettings', () => {
     expect(resolveSettings({ preset: 'og', quality: undefined }).quality).toBe(82);
     expect(resolveSettings({ preset: 'content', maxWidth: undefined }).maxWidth).toBeUndefined();
   });
+  it('rejects invalid srcset widths', () => {
+    expect(resolveSettings({ srcset: [600, 1200] }).srcset).toEqual([600, 1200]);
+    for (const srcset of [[], [0], [Number.NaN], [600.5], [30000]]) expect(() => resolveSettings({ srcset })).toThrow(/srcset needs/);
+  });
   it('defaults to the content preset', () => {
     expect(resolveSettings().maxWidth).toBe(1600);
   });

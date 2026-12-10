@@ -26,6 +26,7 @@ function hoistProperties(src: string) {
 }
 
 export interface OptimizedEventDetail {
+  /** Every output file; with `srcset-widths`, all variants of every image. */
   files: File[];
   /** Per-file details: original name, sizes, dimensions, format, quality. */
   results: {
@@ -36,6 +37,13 @@ export interface OptimizedEventDetail {
     height: number;
     format: string;
     quality?: number;
+    /** With `srcset-widths`: every width (then the JPEG fallback), `file` among them. */
+    variants?: File[];
+    /**
+     * With `srcset-widths`: `<img srcset>` / `<picture>` HTML with the `sizes` the user set (initially `srcset-sizes`,
+     * default 100vw). URLs are the bare file names of `variants`.
+     */
+    html?: string;
   }[];
 }
 
@@ -47,10 +55,12 @@ export interface OptimizedEventDetail {
  *
  * Attributes: `preset` (preset id), `theme` (light | dark; default follows the OS), and settings that stay fixed
  * whichever preset the user picks: `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`,
- * `min-aspect` (e.g. "4:3": crop anything taller), `max-aspect`, `crop-position` (center | top | bottom | left | right).
+ * `min-aspect` (e.g. "4:3": crop anything taller), `max-aspect`, `crop-position` (center | top | bottom | left | right),
+ * `srcset-widths` (e.g. "600,1200": also export those widths, plus srcset HTML), `srcset-fallback` (true: JPEG copies
+ * for a `<picture>`), `srcset-sizes` (the HTML's `sizes`, default 100vw).
  */
 export class ImageOptimizerElement extends HTMLElement {
-  static observedAttributes = ['preset', 'theme', ...SETTING_PARAMS];
+  static observedAttributes = ['preset', 'theme', 'srcset-sizes', ...SETTING_PARAMS];
   private root: Root | null = null;
   private mount: HTMLDivElement | null = null;
 
@@ -100,12 +110,18 @@ export class ImageOptimizerElement extends HTMLElement {
     for (const e of errors) console.warn(`<image-optimizer> ignored ${e}`);
     this.root.render(
       <StrictMode>
-        <App initialPreset={this.getAttribute('preset') ?? undefined} settings={settings} embedded onUse={(items) => this.emit(items)} />
+        <App
+          initialPreset={this.getAttribute('preset') ?? undefined}
+          settings={settings}
+          initialSizes={this.getAttribute('srcset-sizes') ?? undefined}
+          embedded
+          onUse={(items, sizes) => this.emit(items, sizes)}
+        />
       </StrictMode>,
     );
   }
 
-  private emit(items: Item[]) {
+  private emit(items: Item[], sizes: string) {
     const results = items.map((it) => ({
       original: it.file,
       file: it.result!.blob,
@@ -114,10 +130,11 @@ export class ImageOptimizerElement extends HTMLElement {
       height: it.result!.height,
       format: it.result!.format,
       quality: it.result!.quality,
+      ...(it.result!.variants && { variants: it.result!.variants, html: it.result!.html!(sizes, true) }),
     }));
     this.dispatchEvent(
       new CustomEvent<OptimizedEventDetail>('optimized', {
-        detail: { files: results.map((r) => r.file), results },
+        detail: { files: results.flatMap((r) => r.variants ?? [r.file]), results },
         bubbles: true,
         composed: true,
       }),

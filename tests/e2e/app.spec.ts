@@ -84,10 +84,86 @@ test('AVIF keeps transparency', async ({ page }) => {
   expect(o.pixels[1][3]).toBe(255);
 });
 
+test('AVIF at a fixed quality', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
+  await page.getByLabel('Quality', { exact: true }).fill('40');
+  await addFiles(page, ['landscape.jpg']);
+  const o = await output(page, 'landscape.jpg');
+  expect(isAvif(o)).toBe(true);
+  await expect(row(page, 'landscape.jpg')).toContainText('q40');
+});
+
+test('AVIF in target mode stays under the size', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await page.getByRole('radio', { name: 'Target size', exact: true }).click();
+  await page.getByLabel('Target size in KB').fill('40');
+  await addFiles(page, ['landscape.jpg']);
+  const o = await output(page, 'landscape.jpg');
+  expect(isAvif(o)).toBe(true);
+  expect(o.size).toBeLessThanOrEqual(40 * 1024);
+});
+
+test('AVIF smart mode falls back to fixed quality when the browser cannot decode AVIF', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'routes the worker script');
+  // Make createImageBitmap reject AVIF inside the encoder worker only (the page can still show the result).
+  await page.route(/encoder\.worker-[\w-]+\.js$/, async (route) => {
+    const res = await route.fetch();
+    const shim =
+      'const __cib = self.createImageBitmap.bind(self);' +
+      "self.createImageBitmap = (src, ...a) => src instanceof Blob && src.type === 'image/avif' ? Promise.reject(new DOMException('no AVIF', 'InvalidStateError')) : __cib(src, ...a);\n";
+    await route.fulfill({ response: res, body: shim + (await res.text()) });
+  });
+  await page.goto('/');
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.jpg']);
+  const o = await output(page, 'landscape.jpg');
+  expect(isAvif(o)).toBe(true);
+  const r = row(page, 'landscape.jpg');
+  await expect(r).toContainText("This browser can't display AVIF: saved at quality 55");
+  await expect(r).not.toContainText('SSIM');
+});
+
+test('HEIC to AVIF', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.heic']);
+  const o = await output(page, 'landscape.heic', [[0.05, 0.05]]);
+  expect(isAvif(o)).toBe(true);
+  expect([o.width, o.height]).toEqual([1600, 1066]);
+  expect(near(o.pixels[0], [255, 0, 0])).toBe(true);
+});
+
+test('an AVIF original is never returned, even when re-encoding makes it bigger', async ({ page }) => {
+  // Make a small AVIF with the app, then re-encode it at a high fixed quality.
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const src = await row(page, 'landscape.jpg').locator('img').getAttribute('src');
+  const avif = Buffer.from(await page.evaluate(async (u) => [...new Uint8Array(await (await fetch(u!)).arrayBuffer())], src));
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
+  await page.getByLabel('Quality', { exact: true }).fill('95');
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'small.avif', mimeType: 'image/avif', buffer: avif });
+  const o = await output(page, 'small.avif');
+  expect(isAvif(o)).toBe(true);
+  expect(o.size).toBeGreaterThan(avif.length);
+  await expect(row(page, 'small.avif')).toContainText('Output is larger than the original.');
+});
+
 test('never returns a bigger file', async ({ page }) => {
   await addFiles(page, ['already-small.webp']);
   const o = await output(page, 'already-small.webp');
   expect(o.size).toBeLessThanOrEqual(sizeOf('already-small.webp'));
+});
+
+test('keeps an already-optimal WebP original, metadata stripped', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
+  await page.getByLabel('Quality', { exact: true }).fill('100');
+  await addFiles(page, ['already-small.webp']);
+  const o = await output(page, 'already-small.webp');
+  expect(isWebp(o)).toBe(true);
+  expect(o.size).toBeLessThanOrEqual(sizeOf('already-small.webp'));
+  await expect(row(page, 'already-small.webp')).toContainText('Already optimal; original kept');
 });
 
 test('Form upload preset stays under 100 KB', async ({ page }) => {

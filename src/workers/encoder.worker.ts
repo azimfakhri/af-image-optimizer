@@ -8,7 +8,7 @@ import { chooseFormat, countColorsUpTo, hasTransparency } from '../lib/pixels';
 import type { OutputFormat, Settings } from '../lib/presets';
 import { QUALITY_RANGE, searchSmart, searchTarget } from '../lib/search';
 import { ssim, toLuma, type Luma } from '../lib/ssim';
-import { stripJpeg, stripPng } from '../lib/strip';
+import { stripJpeg, stripPng, stripWebp } from '../lib/strip';
 import { MIME, type JobRequest, type JobResponse, type JobSuccess } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -57,6 +57,12 @@ async function canDecodeAvif(): Promise<boolean> {
 
 /** Formats whose final encode differs from the search encodes, so the chosen quality is re-encoded. */
 const REENCODE: ReadonlySet<OutputFormat> = new Set(['webp', 'avif']);
+
+/**
+ * Lossless metadata strippers for the "never bigger" fallback. AVIF has none (its metadata items sit behind iloc
+ * offsets), and an unstripped original would keep its EXIF/GPS, so an AVIF original is never returned.
+ */
+const STRIPPERS: Partial<Record<OutputFormat, (b: Uint8Array) => Uint8Array | null>> = { jpeg: stripJpeg, png: stripPng, webp: stripWebp };
 
 function canvas2d(w: number, h: number) {
   const c = new OffscreenCanvas(w, h);
@@ -210,14 +216,13 @@ async function run(job: JobRequest): Promise<JobSuccess> {
   }
 
   // "Never bigger": return the stripped original only if it already matches the target size and format.
-  // Only JPEG and PNG have a stripper; a WebP/AVIF original would keep its EXIF/GPS, so it's never returned.
   let fallback = false;
   const sameGeometry = outW === inWidth && outH === inHeight;
   const sameFormat = job.inputFormat === format;
   if (buffer.byteLength >= job.file.size && s.mode !== 'target') {
-    if (sameGeometry && sameFormat && (format === 'jpeg' || format === 'png')) {
-      const orig = new Uint8Array(await job.file.arrayBuffer());
-      const stripped = format === 'jpeg' ? stripJpeg(orig) : stripPng(orig);
+    const strip = STRIPPERS[format];
+    if (sameGeometry && sameFormat && strip) {
+      const stripped = strip(new Uint8Array(await job.file.arrayBuffer()));
       if (stripped && stripped.byteLength <= buffer.byteLength) {
         buffer = stripped.slice().buffer;
         fallback = true;

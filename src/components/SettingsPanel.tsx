@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { formatAspect, parseAspect, type CropPosition } from '../lib/geometry';
 import { qualityRange, type FormatChoice, type QualityMode, type Settings } from '../lib/presets';
+import { MIN_SRCSET_WIDTH, parseWidths, SRCSET_WIDTHS } from '../lib/srcset';
 
 const TALLER = ['16:9', '3:2', '4:3', '1:1', '4:5', '3:4', '2:3'];
 const WIDER = ['1:1', '4:3', '3:2', '16:9', '2:1', '3:1'];
@@ -54,7 +56,58 @@ function num(v: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Partial<Settings>) => void }) {
+/** Responsive export: extra widths, JPEG fallback and the `sizes` used in the HTML snippet. */
+function SrcsetFields({ s, onChange, sizes, onSizes }: Props) {
+  const [text, setText] = useState((s.srcset ?? SRCSET_WIDTHS).join(', '));
+  const parsed = parseWidths(text);
+  // Applied on blur or Enter, not per keystroke: typing 1200 would otherwise re-encode at 1, 12 and 120 px.
+  const apply = () => parsed && s.srcset && parsed.join() !== s.srcset.join() && onChange({ srcset: parsed });
+  return (
+    <fieldset className="space-y-2 sm:col-span-full">
+      <legend className="label">Responsive sizes</legend>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={!!s.srcset} onChange={(e) => onChange({ srcset: e.target.checked ? (parsed ?? SRCSET_WIDTHS) : undefined })} />
+        Also export smaller widths, plus srcset HTML
+      </label>
+      {s.srcset && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <label className="flex items-center gap-2">
+            Widths
+            <input
+              aria-label="Srcset widths"
+              aria-invalid={!parsed}
+              className="input w-44"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onBlur={apply}
+              onKeyDown={(e) => e.key === 'Enter' && apply()}
+            />
+            px
+          </label>
+          <label className="flex items-center gap-2">
+            sizes
+            <input aria-label="Sizes attribute" className="input w-44" value={sizes} onChange={(e) => onSizes(e.target.value)} />
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={!!s.srcsetFallback} onChange={(e) => onChange({ srcsetFallback: e.target.checked })} />
+            JPEG fallback (&lt;picture&gt;)
+          </label>
+          {!parsed && <p className="basis-full text-xs text-danger">{`Enter widths like 600, 1200 (at least ${MIN_SRCSET_WIDTH}).`}</p>}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+interface Props {
+  s: Settings;
+  onChange: (p: Partial<Settings>) => void;
+  /** `sizes` attribute for the srcset snippet (UI-only). */
+  sizes: string;
+  onSizes: (v: string) => void;
+}
+
+export function SettingsPanel({ s, onChange, sizes, onSizes }: Props) {
   return (
     <div className="grid gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
       <fieldset className="space-y-2">
@@ -171,6 +224,7 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           <label className="flex flex-wrap items-center gap-3 text-sm">
             <input
               type="range"
+              aria-label="Quality"
               min={qualityRange(s.format)[0]}
               max={qualityRange(s.format)[1]}
               value={s.quality}
@@ -185,6 +239,7 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           <label className="flex items-center gap-2 text-sm">
             Under
             <input
+              aria-label="Target size in KB"
               className="input w-24"
               inputMode="numeric"
               value={s.targetKB}
@@ -194,6 +249,8 @@ export function SettingsPanel({ s, onChange }: { s: Settings; onChange: (p: Part
           </label>
         )}
       </fieldset>
+
+      <SrcsetFields s={s} onChange={onChange} sizes={sizes} onSizes={onSizes} />
     </div>
   );
 }

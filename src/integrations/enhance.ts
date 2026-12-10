@@ -1,4 +1,5 @@
 import { createOptimizer, OptimizeError, type OptimizeOptions, type OptimizeResult, type Optimizer, type PoolOptions } from '../core';
+import { isAcceptedImage } from '../lib/folderInput';
 
 export interface EnhanceOptions extends OptimizeOptions {
   /** Pool settings (concurrency, memory budget, self-hosted worker URL). */
@@ -17,7 +18,6 @@ export interface Enhanced {
   dispose(): void;
 }
 
-const IMAGE = /^image\/(jpeg|pjpeg|png|webp|avif)$|\.(jpe?g|jfif|jpe|pjpe?g|pjp|png|webp|avif)$/i;
 const ours = new WeakSet<Event>();
 
 /**
@@ -25,6 +25,8 @@ const ours = new WeakSet<Event>();
  * The original `change` event is held back; once done, the input's `files` are replaced and
  * fresh `input` + `change` events are fired. Form submits wait for the batch to finish.
  * Non-image files pass through untouched; failed images keep their original file.
+ * With `srcset` (widths), each image is replaced by all its variants (`photo-600w.webp`, …, then the JPEG fallback
+ * with `srcsetFallback`), so the form submits several files per image.
  *
  * Sets `data-optimizing` on the input while working.
  */
@@ -42,17 +44,19 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     pending = true;
     input.setAttribute('data-optimizing', '');
     let done = 0;
-    const images = files.filter((f) => IMAGE.test(f.type) || IMAGE.test(f.name));
+    const images = files.filter(isAcceptedImage);
     onProgress?.(0, images.length);
     const results: (OptimizeResult | OptimizeError)[] = [];
     const out = await Promise.all(
       files.map(async (f) => {
         if (!images.includes(f)) return f;
         try {
-          const r = await optimizer!.optimize(f, optimizeOptions, { signal: ctl.signal });
+          const call = { signal: ctl.signal };
+          const set = optimizeOptions.srcset ? await optimizer!.srcset(f, optimizeOptions, call) : null;
+          const r = set ? set.variants[set.variants.length - 1] : await optimizer!.optimize(f, optimizeOptions, call);
           results.push(r);
           onProgress?.(++done, images.length, r);
-          return r.file;
+          return set ? [...set.variants, ...(set.fallback ?? [])].map((v) => v.file) : r.file;
         } catch (e) {
           const err = e instanceof OptimizeError ? e : new OptimizeError('failed', String(e));
           results.push(err);
@@ -64,7 +68,7 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     );
     if (ctl.signal.aborted) return;
     const dt = new DataTransfer();
-    for (const f of out) dt.items.add(f);
+    for (const f of out.flat()) dt.items.add(f);
     input.files = dt.files;
     pending = false;
     input.removeAttribute('data-optimizing');
@@ -76,7 +80,7 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     onDone?.(results);
   }
 
-  const hasImages = () => Array.from(input.files ?? []).some((f) => IMAGE.test(f.type) || IMAGE.test(f.name));
+  const hasImages = () => Array.from(input.files ?? []).some(isAcceptedImage);
   // Capture-phase listeners on the target run before the page's own listeners.
   // Hide the native `input` event too, so the page never sees the unoptimised files.
   const onInput = (e: Event) => {

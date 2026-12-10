@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { createOptimizer, OptimizeError, probe, type Optimizer, type Probe } from './core';
 import type { InputFormat } from './lib/detectFormat';
-import type { Picked } from './lib/folderInput';
+import { isAcceptedImage, type Picked } from './lib/folderInput';
+import { baseName, reserveName } from './lib/naming';
 import { DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
 
 export const MAX_FILES = 500;
@@ -21,6 +22,19 @@ export interface Result {
   fallback: boolean;
   notes: string[];
   ms: number;
+  /** Srcset mode: every exported file (all widths, then the JPEG fallback), `blob` among them. */
+  variants?: File[];
+  /**
+   * Srcset mode: `<img srcset>` / `<picture>` HTML. Paths are relative to the picked root, or bare file names with
+   * `flat` (for embedders, which receive the files without their folders).
+   */
+  html?: (sizes?: string, flat?: boolean) => string;
+}
+
+/** Every file a result exports (all variants in srcset mode), with paths relative to the picked root. */
+export function resultFiles(r: Result): { path: string; blob: Blob }[] {
+  const dir = r.path.slice(0, r.path.lastIndexOf('/') + 1);
+  return r.variants ? r.variants.map((f) => ({ path: dir + f.name, blob: f })) : [{ path: r.path, blob: r.blob }];
 }
 
 export type Status = 'detecting' | 'queued' | 'processing' | 'done' | 'error' | 'rejected';
@@ -29,6 +43,8 @@ export interface Item {
   id: string;
   file: File;
   relativePath: string;
+  /** Output name base, unique per folder among the items (`reserveName`), so exports never need renaming. */
+  outName: string;
   status: Status;
   probe?: Probe;
   inputFormat?: InputFormat;
@@ -73,11 +89,16 @@ function reducer(state: Item[], a: Action): Item[] {
   }
 }
 
-const IMAGE_NAME = /\.(jpe?g|jfif|jpe|pjpe?g|pjp|png|webp|avif|heic|heif)$/i;
-
-type Runnable = Pick<Item, 'id' | 'file' | 'relativePath' | 'probe' | 'override'>;
+type Runnable = Pick<Item, 'id' | 'file' | 'relativePath' | 'outName' | 'probe' | 'override'>;
 
 let seq = 0;
+
+/** Settings no preset sets (responsive export); editing them keeps the current preset selected. */
+const NOT_IN_PRESETS = new Set(['srcset', 'srcsetFallback']);
+
+/** The `reserveName` key an item holds. */
+const nameKey = (it: Pick<Item, 'relativePath' | 'outName'>) =>
+  (it.relativePath.slice(0, it.relativePath.lastIndexOf('/') + 1) + baseName(it.outName)).toLowerCase();
 
 /**
  * @param fixed Settings an embedder pins (web component attributes, iframe URL parameters). They're applied on top of
@@ -91,6 +112,11 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const [notice, setNotice] = useState<string | null>(null);
 
   const optimizer = useRef<Optimizer | null>(null);
+  /**
+   * Output names in use (`reserveName` keys). Kept in a ref that's updated synchronously: itemsRef only catches up
+   * after a render, so two quick adds would otherwise hand out the same name.
+   */
+  const reserved = useRef(new Set<string>());
   const settingsRef = useRef(settings);
   const itemsRef = useRef(items);
   useEffect(() => {
@@ -109,13 +135,16 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     dispatch({ type: 'patch', id: it.id, patch: { status: 'processing', error: undefined } });
     try {
       optimizer.current ??= createOptimizer();
-      const r = await optimizer.current.optimize(it.file, s, { signal: ctl.signal, probe: it.probe });
+      const call = { signal: ctl.signal, probe: it.probe, name: it.outName };
+      const set = s.srcset ? await optimizer.current.srcset(it.file, s, call) : null;
+      const r = set ? set.variants[set.variants.length - 1] : await optimizer.current.optimize(it.file, s, call);
       if (runs.current.get(it.id) !== ctl) return;
-      const slash = it.relativePath.lastIndexOf('/');
+      const dir = it.relativePath.slice(0, it.relativePath.lastIndexOf('/') + 1);
+      const base = dir.split('/').map(encodeURIComponent).join('/');
       const result: Result = {
         blob: r.file,
         url: URL.createObjectURL(r.file),
-        path: it.relativePath.slice(0, slash + 1) + r.file.name,
+        path: dir + r.file.name,
         format: r.format,
         width: r.width,
         height: r.height,
@@ -126,6 +155,10 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         fallback: r.fallback,
         notes: r.notes,
         ms: r.ms,
+        ...(set && {
+          variants: [...set.variants, ...(set.fallback ?? [])].map((v) => v.file),
+          html: (sizes?: string, flat?: boolean) => set.html({ sizes, base: flat ? '' : base }),
+        }),
       };
       dispatch({ type: 'patch', id: it.id, patch: { status: 'done', result } });
     } catch (e) {
@@ -146,11 +179,12 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
       const fresh: Item[] = [];
       for (const p of picked) {
         // Quietly skip non-images found while walking folders (.DS_Store, .txt…).
-        if (p.relativePath.includes('/') && !IMAGE_NAME.test(p.file.name) && !p.file.type.startsWith('image/')) {
+        if (p.relativePath.includes('/') && !isAcceptedImage(p.file) && !p.file.type.startsWith('image/')) {
           skipped++;
           continue;
         }
-        fresh.push({ id: `f${++seq}`, file: p.file, relativePath: p.relativePath, status: 'detecting' });
+        const outName = reserveName(p.relativePath, reserved.current);
+        fresh.push({ id: `f${++seq}`, file: p.file, relativePath: p.relativePath, outName, status: 'detecting' });
       }
       if (skipped) setNotice(`${skipped} non-image file${skipped > 1 ? 's' : ''} skipped.`);
       dispatch({ type: 'add', items: fresh });
@@ -188,12 +222,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
 
   const selectPreset = useCallback((id: string) => {
     setPresetId(id);
-    setSettingsState(mergeSettings(getPreset(id).settings, pinned));
+    // Responsive export isn't part of a preset, so it survives preset switches.
+    setSettingsState((s) => mergeSettings(getPreset(id).settings, { srcset: s.srcset, srcsetFallback: s.srcsetFallback, ...pinned }));
   }, [pinned]);
 
   /** Editing any field turns the selection into Custom, keeping the edited values. */
   const updateSettings = useCallback((patch: Partial<Settings>) => {
-    setPresetId('custom');
+    if (Object.keys(patch).some((k) => !NOT_IN_PRESETS.has(k))) setPresetId('custom');
     setSettingsState((s) => mergeSettings(s, patch));
   }, []);
 
@@ -226,6 +261,8 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   }, []);
 
   const remove = useCallback((id: string) => {
+    const it = itemsRef.current.find((x) => x.id === id);
+    if (it) reserved.current.delete(nameKey(it));
     runs.current.get(id)?.abort();
     runs.current.delete(id);
     dispatch({ type: 'remove', id });
@@ -234,6 +271,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const clear = useCallback(() => {
     for (const c of runs.current.values()) c.abort();
     runs.current.clear();
+    reserved.current.clear();
     dispatch({ type: 'clear' });
     setNotice(null);
   }, []);

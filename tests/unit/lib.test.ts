@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { computeGeometry, formatAspect, parseAspect } from '../../src/lib/geometry';
+import { isAcceptedImage } from '../../src/lib/folderInput';
 import { settingsFromParams } from '../../src/lib/params';
-import { pastedName, outputName, uniquePath } from '../../src/lib/naming';
+import { pastedName, outputName, reserveName, uniquePath } from '../../src/lib/naming';
 import { convertQuality, getPreset, mergeSettings, qualityRange } from '../../src/lib/presets';
 import { chooseFormat, countColorsUpTo, hasTransparency } from '../../src/lib/pixels';
-import { searchSmart, searchTarget } from '../../src/lib/search';
+import { QUALITY_RANGE, searchSmart, searchTarget } from '../../src/lib/search';
 import { ssim, toLuma } from '../../src/lib/ssim';
-import { exifOrientation, stripJpeg, stripPng } from '../../src/lib/strip';
+import { exifOrientation, stripJpeg, stripPng, stripWebp } from '../../src/lib/strip';
 
 describe('geometry', () => {
   it('fits inside without upscaling', () => {
@@ -66,6 +67,10 @@ describe('settingsFromParams', () => {
       targetKB: 150,
     });
   });
+  it('parses srcset widths and fallback', () => {
+    expect(from({ 'srcset-widths': '1200, 600', 'srcset-fallback': 'true' }).settings).toEqual({ srcset: [600, 1200], srcsetFallback: true });
+    expect(from({ 'srcset-widths': '600, big', 'srcset-fallback': 'yes' }).errors).toHaveLength(2);
+  });
   it('accepts avif as a format', () => {
     expect(from({ format: 'avif' }).settings).toEqual({ format: 'avif' });
   });
@@ -76,6 +81,16 @@ describe('settingsFromParams', () => {
     const conflict = from({ 'min-aspect': '16:9', 'max-aspect': '4:3' });
     expect(conflict.settings).toEqual({});
     expect(conflict.errors[0]).toMatch(/larger than max-aspect/);
+  });
+});
+
+describe('isAcceptedImage', () => {
+  it('matches by extension or MIME type, HEIC included', () => {
+    expect(isAcceptedImage({ name: 'IMG_0001.HEIC', type: '' })).toBe(true);
+    expect(isAcceptedImage({ name: 'photo', type: 'image/heif' })).toBe(true);
+    expect(isAcceptedImage({ name: 'scan.jfif', type: 'application/octet-stream' })).toBe(true);
+    expect(isAcceptedImage({ name: 'notes.txt', type: 'text/plain' })).toBe(false);
+    expect(isAcceptedImage({ name: 'anim.gif', type: 'image/gif' })).toBe(false);
   });
 });
 
@@ -176,14 +191,54 @@ describe('strip', () => {
     const out = stripPng(png)!;
     expect(out.length).toBe(png.length - 13);
   });
+  const webp = (orientation: number, exifPrefix = false) => {
+    const chunk = (type: string, data: number[]) => {
+      const n = data.length;
+      return [...[...type].map((c) => c.charCodeAt(0)), n & 255, n >> 8, 0, 0, ...data, ...(n & 1 ? [0] : [])];
+    };
+    const tiff = exif(orientation).slice(10); // the TIFF block after "Exif\0\0"
+    const body = [
+      ...chunk('VP8X', [0x2c, 0, 0, 0, 9, 0, 0, 9, 0, 0]), // ICC + EXIF + XMP flags
+      ...chunk('ICCP', [1, 2]),
+      ...chunk('VP8L', [5, 5, 5]), // odd length: padded
+      ...chunk('EXIF', exifPrefix ? [...'Exif'].map((c) => c.charCodeAt(0)).concat([0, 0], tiff) : tiff),
+      ...chunk('XMP ', [60, 120]),
+    ];
+    const n = body.length + 4;
+    return new Uint8Array([82, 73, 70, 70, n & 255, n >> 8, 0, 0, 87, 69, 66, 80, ...body]);
+  };
+  it('drops WebP EXIF/XMP chunks and their VP8X flags, keeping ICC', () => {
+    for (const prefixed of [false, true]) {
+      const out = stripWebp(webp(1, prefixed))!;
+      const text = String.fromCharCode(...out);
+      expect(text).not.toContain('EXIF');
+      expect(text).not.toContain('XMP ');
+      expect(text).toContain('ICCP');
+      expect(text).toContain('VP8L');
+      expect(out[20]).toBe(0x20); // only the ICC flag is left
+      expect(new DataView(out.buffer).getUint32(4, true)).toBe(out.length - 8);
+      expect(out.length % 2).toBe(0);
+    }
+  });
+  it('refuses rotated WebPs and non-WebP input', () => {
+    expect(stripWebp(webp(6))).toBeNull();
+    expect(stripWebp(webp(6, true))).toBeNull();
+    expect(stripWebp(new Uint8Array(30))).toBeNull();
+  });
 });
 
 describe('quality across formats', () => {
+  it('slider bounds cover every quality the searches can pick', () => {
+    for (const f of ['jpeg', 'webp', 'avif'] as const) {
+      const [lo, hi] = qualityRange(f);
+      for (const [a, b] of Object.values(QUALITY_RANGE[f])) expect(a >= lo && b <= hi).toBe(true);
+    }
+  });
   it('converts between the JPEG/WebP and AVIF scales, clamped to the new range', () => {
     expect(convertQuality(80, 'auto', 'avif')).toBe(55);
-    expect(convertQuality(40, 'webp', 'avif')).toBe(20);
+    expect(convertQuality(30, 'webp', 'avif')).toBe(10);
     expect(convertQuality(25, 'avif', 'jpeg')).toBe(50);
-    expect(convertQuality(10, 'avif', 'webp')).toBe(qualityRange('webp')[0]);
+    expect(convertQuality(1, 'avif', 'webp')).toBe(qualityRange('webp')[0]);
     expect(convertQuality(80, 'jpeg', 'webp')).toBe(80);
   });
   it('mergeSettings carries quality on a format change unless quality is set', () => {
@@ -193,5 +248,15 @@ describe('quality across formats', () => {
     expect(mergeSettings(avif, { format: 'jpeg' }).quality).toBe(80);
     expect(mergeSettings(s, { format: 'avif', quality: 30 }).quality).toBe(30);
     expect(mergeSettings(avif, { mode: 'fixed' }).quality).toBe(55);
+  });
+});
+
+describe('reserveName', () => {
+  it('gives same-stem files in one folder distinct names, per folder', () => {
+    const taken = new Set<string>();
+    expect(reserveName('photo.jpg', taken)).toBe('photo.jpg');
+    expect(reserveName('Photo.png', taken)).toBe('Photo-2.png');
+    expect(reserveName('trip/photo.jpg', taken)).toBe('photo.jpg');
+    expect(reserveName('photo.heic', taken)).toBe('photo-3.heic');
   });
 });

@@ -10,7 +10,7 @@
     <h1>enhance() example</h1>
     <form id="form">
       <label>Photos for your application (max 100 KB each)<br />
-        <input id="photos" name="photos" type="file" accept="image/*,.jfif" multiple />
+        <input id="photos" name="photos" type="file" accept="image/*,.jfif,.heic,.heif" multiple />
       </label>
       <p id="status"></p>
       <button>Submit</button>
@@ -20,9 +20,13 @@
       import { enhance } from '/src/lib-entry.ts';
       const input = document.getElementById('photos');
       const status = document.getElementById('status');
+      // Demo: ?srcset=600,1200 submits every width (photo-600w.jpg, …) instead of one file per image.
+      const widths = new URLSearchParams(location.search).get('srcset')?.split(',').filter(Boolean).map(Number);
+      const srcset = widths?.length ? widths : undefined;
       enhance(input, {
         preset: 'form',
         targetKB: 100,
+        srcset,
         onProgress: (done, total) => (status.textContent = done < total ? `Optimizing ${done}/${total}…` : 'Ready'),
         onError: (file, err) => (status.textContent = `${file.name}: ${err.message} (original kept)`),
       });
