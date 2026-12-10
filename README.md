@@ -105,7 +105,7 @@ await optimize(file, { maxAspect: '16:9', cropPosition: 'left' }); // trim panor
 | `minAspect` | crop images **taller** than this width/height ratio, e.g. `4/3` or `'4:3'`. Unset = never |
 | `maxAspect` | crop images **wider** than this ratio, e.g. `'16:9'`. Unset = never |
 | `cropPosition` | part kept when cropping: `center` (default) `top` `bottom` `left` `right` |
-| `format` | `auto` `jpeg` `webp` `png` `avif` (smallest files, but encoding takes several times longer; not in 0.3.0, coming in the next release) |
+| `format` | `auto` `jpeg` `webp` `png` `avif` (smallest files, but encoding takes several times longer) |
 | `mode` | `smart` (SSIM search), `fixed`, `target` |
 | `quality` | 30–100 (fixed mode); AVIF 10–100, its scale runs lower: 50–60 is typical |
 | `ssimTarget` | e.g. `0.97`, `0.98`, `0.99` (smart mode) |
