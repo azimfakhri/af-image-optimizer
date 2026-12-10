@@ -26,6 +26,7 @@ function hoistProperties(src: string) {
 }
 
 export interface OptimizedEventDetail {
+  /** Every output file; with `srcset-widths`, all variants of every image. */
   files: File[];
   /** Per-file details: original name, sizes, dimensions, format, quality. */
   results: {
@@ -36,6 +37,10 @@ export interface OptimizedEventDetail {
     height: number;
     format: string;
     quality?: number;
+    /** With `srcset-widths`: every width (then the JPEG fallback), `file` among them. */
+    variants?: File[];
+    /** With `srcset-widths`: `<img srcset>` / `<picture>` HTML using `srcset-sizes` (default 100vw). */
+    html?: string;
   }[];
 }
 
@@ -47,7 +52,9 @@ export interface OptimizedEventDetail {
  *
  * Attributes: `preset` (preset id), `theme` (light | dark; default follows the OS), and settings that stay fixed
  * whichever preset the user picks: `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`,
- * `min-aspect` (e.g. "4:3": crop anything taller), `max-aspect`, `crop-position` (center | top | bottom | left | right).
+ * `min-aspect` (e.g. "4:3": crop anything taller), `max-aspect`, `crop-position` (center | top | bottom | left | right),
+ * `srcset-widths` (e.g. "600,1200": also export those widths, plus srcset HTML), `srcset-fallback` (true: JPEG copies
+ * for a `<picture>`), `srcset-sizes` (the HTML's `sizes`, default 100vw).
  */
 export class ImageOptimizerElement extends HTMLElement {
   static observedAttributes = ['preset', 'theme', ...SETTING_PARAMS];
@@ -106,6 +113,7 @@ export class ImageOptimizerElement extends HTMLElement {
   }
 
   private emit(items: Item[]) {
+    const sizes = this.getAttribute('srcset-sizes') ?? undefined;
     const results = items.map((it) => ({
       original: it.file,
       file: it.result!.blob,
@@ -114,10 +122,11 @@ export class ImageOptimizerElement extends HTMLElement {
       height: it.result!.height,
       format: it.result!.format,
       quality: it.result!.quality,
+      ...(it.result!.variants && { variants: it.result!.variants, html: it.result!.html!(sizes) }),
     }));
     this.dispatchEvent(
       new CustomEvent<OptimizedEventDetail>('optimized', {
-        detail: { files: results.map((r) => r.file), results },
+        detail: { files: results.flatMap((r) => r.variants ?? [r.file]), results },
         bubbles: true,
         composed: true,
       }),

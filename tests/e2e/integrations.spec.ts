@@ -57,3 +57,33 @@ test('iframe embed URL parameters (min-aspect)', async ({ page }) => {
   await page.locator('input[type=file][multiple]').setInputFiles(fixture('portrait.jpg'));
   await expect(page.getByRole('listitem').filter({ hasText: 'portrait.jpg' })).toContainText('1600×2400 → 1600×1200');
 });
+
+test('enhance(): srcset option puts every width in the input', async ({ page }) => {
+  await page.goto('/examples/enhance.html?srcset=600');
+  await page.locator('#photos').setInputFiles(fixture('landscape.jpg'));
+  await expect(page.locator('#status')).toHaveText('Ready');
+  const names = (await page.locator('#log').textContent())!.trim().split('\n').map((l) => l.split(/\s+/)[0]);
+  expect(names).toEqual(['landscape-600w.jpg', 'landscape-1200w.jpg']);
+});
+
+test('web component srcset attributes add variants and HTML to the event', async ({ page }) => {
+  await page.goto('/examples/web-component.html');
+  await page.locator('image-optimizer').evaluate((el) => {
+    el.setAttribute('srcset-widths', '600');
+    el.setAttribute('srcset-sizes', '50vw');
+  });
+  await page.locator('image-optimizer input[type=file][multiple]').setInputFiles(fixture('landscape.jpg'));
+  await page.getByRole('button', { name: 'Use 1 image' }).click();
+  await expect(page.locator('#log')).toContainText(/→ landscape-1200w\.jpg \(\d+ B, 1200×630\)/);
+  await expect(page.locator('#log')).toContainText('srcset="landscape-600w.jpg 600w, landscape-1200w.jpg 1200w" sizes="50vw"');
+});
+
+test('iframe embed srcset parameters post every variant and the HTML', async ({ page }) => {
+  await page.goto('/examples/iframe.html?srcset-widths=600&srcset-fallback=true');
+  const frame = page.frameLocator('#opt');
+  await frame.locator('input[type=file][multiple]').setInputFiles(fixture('landscape.jpg'));
+  await frame.getByRole('button', { name: 'Use 1 image' }).click();
+  const log = page.locator('#log');
+  for (const n of ['landscape-600w.webp', 'landscape-1600w.webp', 'landscape-600w.jpg', 'landscape-1600w.jpg']) await expect(log).toContainText(n);
+  await expect(log).toContainText('<picture>');
+});

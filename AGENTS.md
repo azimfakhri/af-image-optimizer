@@ -22,7 +22,7 @@ Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for 
 ## Layout
 ```
 src/
-  core/index.ts              framework-free public API: optimize, createOptimizer, probe, resolveSettings, OptimizeError
+  core/index.ts              framework-free public API: optimize, createOptimizer (optimize, srcset, reference), probe, resolveSettings, OptimizeError
   lib-entry.ts               npm entry "af-image-optimizer" (core + enhance)
   element-entry.ts           npm entry "af-image-optimizer/element" (registers <image-optimizer>)
   integrations/
@@ -47,7 +47,9 @@ src/
     pipeline.ts              worker pool: concurrency + megapixel budget, cancellation, CDN-safe worker start
     dimensions.ts            header dimensions (JPEG/PNG/WebP, HEIC/AVIF ispe) for the memory budget
     folderOutput.ts          Save to folder (showDirectoryPicker, Chromium)
-    folderInput.ts, naming.ts, zip.ts, format.ts
+    srcset.ts                responsive widths, parseWidths, <img srcset>/<picture> HTML
+    naming.ts                output names; reserveName keeps same-stem files distinct so ZIP names match the srcset HTML
+    folderInput.ts, zip.ts, format.ts
 tests/unit/                  Vitest tests for lib/ and core
 tests/e2e/                   Playwright tests; global-setup.ts generates synthetic fixtures into tests/e2e/.fixtures
 examples/                    integration demos (built into the site)
@@ -83,4 +85,4 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.
-Skipped for now: SEO landing pages. Published to npm (0.3.0). HEIC input done. AVIF output done (unreleased on npm). Phase 2: crop/focal point, srcset/`<picture>` + LQIP export, saved presets, PWA.
+Skipped for now: SEO landing pages. Published to npm (0.3.0). HEIC input done. AVIF output done (unreleased on npm). Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). Phase 2: crop/focal point, LQIP export, saved presets, PWA.

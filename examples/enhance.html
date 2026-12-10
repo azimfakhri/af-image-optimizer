@@ -23,6 +23,8 @@
       enhance(input, {
         preset: 'form',
         targetKB: 100,
+        // Demo: ?srcset=600 submits every width (photo-600w.jpg, …) instead of one file per image.
+        srcset: new URLSearchParams(location.search).get('srcset')?.split(',').map(Number),
         onProgress: (done, total) => (status.textContent = done < total ? `Optimizing ${done}/${total}…` : 'Ready'),
         onError: (file, err) => (status.textContent = `${file.name}: ${err.message} (original kept)`),
       });

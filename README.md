@@ -64,6 +64,7 @@ The server's only job is to serve static files once: about 1.5 MB of JS and WASM
 - Format detection from file bytes, so `.jfif` and renamed files are handled. Animated WebP and GIF are rejected with a message.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox load a libheif WebAssembly decoder (about 700 KB gzipped) only when you add a HEIC file.
 - Transparency detection by scanning pixels: few colours → lossless palette PNG, otherwise WebP with alpha.
+- **Responsive sizes:** also export 600/1200/1800/2400 px variants (below the preset size, same crop) plus a ready `<img srcset>`, or a `<picture>` with a JPEG fallback, to copy.
 
 ---
 
@@ -110,6 +111,8 @@ await optimize(file, { maxAspect: '16:9', cropPosition: 'left' }); // trim panor
 | `ssimTarget` | e.g. `0.97`, `0.98`, `0.99` (smart mode) |
 | `targetKB` | size cap (target mode) |
 | `suffix` | appended to the output name, e.g. `-1600w` |
+| `srcset` | widths for `optimizer.srcset()`, default `[600, 1200, 1800, 2400]`; in `enhance()`, turns on responsive export |
+| `srcsetFallback` | `true`: also export every width as JPEG for a `<picture>` fallback (skipped when the output is already JPEG or needs transparency) |
 
 Aspect limits are applied after EXIF rotation, so a phone photo stored sideways is judged by how it displays. The result's `notes` say when a crop happened (`Cropped to 4:3.`).
 
@@ -130,6 +133,17 @@ const results = await optimizer.optimizeAll(files, { preset: 'hero' }, (i, r) =>
 // ctl.abort() cancels. Error codes: unsupported | too-large | decode | memory | cancelled | failed
 optimizer.dispose();
 ```
+
+**Responsive images (srcset):**
+
+```ts
+const r = await optimizer.srcset(file, { preset: 'content', format: 'avif', srcset: [600, 1200], srcsetFallback: true });
+r.variants; // OptimizeResult[]: photo-600w.avif, photo-1200w.avif, photo-1600w.avif (the last is the full-size output)
+r.fallback; // the same widths as JPEG
+r.html({ sizes: '(min-width: 800px) 50vw, 100vw', alt: 'A cat', base: '/img/' }); // <picture>…</picture>
+```
+
+Widths at or above the full-size output (or within 10% of it) are skipped; images are never upscaled. Every width keeps the same crop and format as the full-size output. One pool job per width.
 
 **Bundler notes**
 - The encoder worker is loaded with `new URL(..., import.meta.url)`, which Vite and webpack 5 handle out of the box (other bundlers need equivalent asset support). In SSR frameworks, call it only on the client.
@@ -162,7 +176,7 @@ import 'af-image-optimizer/element';
   document.querySelector('image-optimizer').addEventListener('optimized', (e) => {
     // Fired when the user clicks "Use N images"
     for (const file of e.detail.files) upload(file);
-    // e.detail.results: [{ original, file, path, width, height, format, quality }]
+    // e.detail.results: [{ original, file, path, width, height, format, quality, variants?, html? }]
   });
 </script>
 ```
@@ -172,6 +186,8 @@ import 'af-image-optimizer/element';
 | `preset` | any preset id (initial selection) |
 | `theme` | `light`, `dark`, or omit to follow the OS |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the library options (kebab-case). Stay fixed when the user switches preset. Invalid values are ignored with a console warning |
+| `srcset-widths`, `srcset-fallback` | responsive export, e.g. `srcset-widths="600,1200" srcset-fallback="true"`. `detail.files` then holds every variant; each result gets `variants` (File[]) and `html` |
+| `srcset-sizes` | the `sizes` attribute in `html` (default `100vw`) |
 
 ```html
 <!-- Up to 1600 px wide; portraits and squares cropped to 4:3 keeping the top -->
@@ -221,6 +237,7 @@ Keep your existing form. Images picked in the file input are optimized **before*
 - A submit during processing waits, then goes ahead automatically.
 - The input has a `data-optimizing` attribute while working (e.g. `input[data-optimizing] { opacity: .5 }`).
 - Non-image files pass through untouched. `enhance()` returns `{ ready(), dispose() }`.
+- With `srcset: [600, 1200]` each image is replaced by all its widths (`photo-600w.jpg`, `photo-1200w.jpg`, …), so the form submits several files per image.
 
 ## 4. Iframe embed
 
@@ -248,6 +265,7 @@ For sites where you can only paste HTML. Use the hosted version, or your own dep
 | `preset` | initial preset |
 | `theme` | `light` or `dark` |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the web component attributes, e.g. `&max-width=1600&min-aspect=4:3` |
+| `srcset-widths`, `srcset-fallback`, `srcset-sizes` | responsive export, as for the web component: `files` holds every variant; each result gets `variants` (file names) and `html` |
 | `origin` | your page's origin. Required to receive files; they're only ever posted to this exact origin. Without it, users download from inside the frame. |
 
 Live examples: [web component](https://af-image-optimizer.vercel.app/examples/web-component) · [input enhancer](https://af-image-optimizer.vercel.app/examples/enhance) · [iframe embed](https://af-image-optimizer.vercel.app/examples/iframe).

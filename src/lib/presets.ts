@@ -26,6 +26,10 @@ export interface Settings {
   /** Used in target mode. */
   targetKB: number;
   suffix: string;
+  /** Responsive export: widths (px) below the full-size output to also export. Unset = off. See `optimizer.srcset()`. */
+  srcset?: number[];
+  /** Responsive export: also export every width as JPEG for a `<picture>` fallback (skipped when the output is JPEG). */
+  srcsetFallback?: boolean;
 }
 
 export interface Preset {

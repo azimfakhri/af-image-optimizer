@@ -25,6 +25,8 @@ const ours = new WeakSet<Event>();
  * The original `change` event is held back; once done, the input's `files` are replaced and
  * fresh `input` + `change` events are fired. Form submits wait for the batch to finish.
  * Non-image files pass through untouched; failed images keep their original file.
+ * With `srcset` (widths), each image is replaced by all its variants (`photo-600w.webp`, …, then the JPEG fallback
+ * with `srcsetFallback`), so the form submits several files per image.
  *
  * Sets `data-optimizing` on the input while working.
  */
@@ -49,10 +51,12 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
       files.map(async (f) => {
         if (!images.includes(f)) return f;
         try {
-          const r = await optimizer!.optimize(f, optimizeOptions, { signal: ctl.signal });
+          const call = { signal: ctl.signal };
+          const set = optimizeOptions.srcset ? await optimizer!.srcset(f, optimizeOptions, call) : null;
+          const r = set ? set.variants[set.variants.length - 1] : await optimizer!.optimize(f, optimizeOptions, call);
           results.push(r);
           onProgress?.(++done, images.length, r);
-          return r.file;
+          return set ? [...set.variants, ...(set.fallback ?? [])].map((v) => v.file) : r.file;
         } catch (e) {
           const err = e instanceof OptimizeError ? e : new OptimizeError('failed', String(e));
           results.push(err);
@@ -64,7 +68,7 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
     );
     if (ctl.signal.aborted) return;
     const dt = new DataTransfer();
-    for (const f of out) dt.items.add(f);
+    for (const f of out.flat()) dt.items.add(f);
     input.files = dt.files;
     pending = false;
     input.removeAttribute('data-optimizing');

@@ -1,9 +1,11 @@
 import { parseAspect, type CropPosition } from './geometry';
 import type { Settings } from './presets';
+import { parseWidths } from './srcset';
 
 /**
  * Settings for the web component (attributes) and the iframe embed (URL parameters), both kebab-case:
- * `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position`.
+ * `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position`,
+ * `srcset-widths` (e.g. "600,1200"; turns on responsive export), `srcset-fallback` (true | false).
  * Invalid values are skipped and reported in `errors`.
  */
 export const SETTING_PARAMS = [
@@ -17,6 +19,8 @@ export const SETTING_PARAMS = [
   'min-aspect',
   'max-aspect',
   'crop-position',
+  'srcset-widths',
+  'srcset-fallback',
 ] as const;
 
 const oneOf =
@@ -32,6 +36,12 @@ const posInt = (min: number, max: number) => (v: string) => {
   throw new Error(`expected a whole number ${min}–${max}`);
 };
 
+const widths = (v: string) => {
+  const w = parseWidths(v);
+  if (w) return w;
+  throw new Error('expected widths like "600,1200" (each 16–20000)');
+};
+
 const parsers: Record<(typeof SETTING_PARAMS)[number], [keyof Settings, (v: string) => unknown]> = {
   'max-width': ['maxWidth', posInt(1, 20000)],
   'max-height': ['maxHeight', posInt(1, 20000)],
@@ -43,6 +53,8 @@ const parsers: Record<(typeof SETTING_PARAMS)[number], [keyof Settings, (v: stri
   'min-aspect': ['minAspect', parseAspect],
   'max-aspect': ['maxAspect', parseAspect],
   'crop-position': ['cropPosition', oneOf<CropPosition>('center', 'top', 'bottom', 'left', 'right')],
+  'srcset-widths': ['srcset', widths],
+  'srcset-fallback': ['srcsetFallback', (v) => oneOf('true', 'false')(v) === 'true'],
 };
 
 export function settingsFromParams(get: (name: string) => string | null): { settings: Partial<Settings>; errors: string[] } {
