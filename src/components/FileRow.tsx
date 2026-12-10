@@ -6,6 +6,8 @@ import { resultFiles, type Item, type Result } from '../store';
 
 interface Props {
   item: Item;
+  /** Plain result details, without quality numbers. */
+  simple?: boolean;
   /** `sizes` attribute for the srcset snippet. */
   sizes: string;
   onRemove: (id: string) => void;
@@ -45,7 +47,7 @@ async function save(r: Result) {
   download(await buildZip(resultFiles(r)), `${baseName(r.blob.name).replace(/-\d+w$/, '')}-srcset.zip`);
 }
 
-export const FileRow = memo(function FileRow({ item, sizes, onRemove, onCompare, onRetry, onNotice }: Props) {
+export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, onCompare, onRetry, onNotice }: Props) {
   const r = item.result;
   const busy = item.status === 'detecting' || item.status === 'queued' || item.status === 'processing';
   const done = item.status === 'done' && r;
@@ -76,9 +78,15 @@ export const FileRow = memo(function FileRow({ item, sizes, onRemove, onCompare,
               <span className={grew ? 'text-danger' : 'text-good'}>({formatChange(item.file.size, r.blob.size)})</span>
             </p>
             <p className="truncate text-xs text-muted" title={r.notes.join(' ')}>
-              {r.inWidth}×{r.inHeight} → {r.width}×{r.height} · {r.format.toUpperCase()}
-              {r.quality !== undefined && ` q${r.quality}`}
-              {r.ssim !== undefined && ` · SSIM ${r.ssim.toFixed(3)}`}
+              {simple ? (
+                `${r.width}×${r.height} · ${r.format.toUpperCase()}`
+              ) : (
+                <>
+                  {r.inWidth}×{r.inHeight} → {r.width}×{r.height} · {r.format.toUpperCase()}
+                  {r.quality !== undefined && ` q${r.quality}`}
+                  {r.ssim !== undefined && ` · SSIM ${r.ssim.toFixed(3)}`}
+                </>
+              )}
               {r.notes.length > 0 && ` · ${r.notes.join(' ')}`}
             </p>
             {r.variants && (

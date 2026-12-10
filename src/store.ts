@@ -237,11 +237,16 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     [],
   );
 
-  /** Built-in presets by id; the site passes saved presets, which `getPreset` doesn't know. */
-  const selectPreset = useCallback((id: string, saved?: Settings) => {
+  /** Built-in presets by id. `values` replaces the preset's own: saved presets, which `getPreset` doesn't know, and Simple view's quality. */
+  const selectPreset = useCallback((id: string, values?: Settings) => {
     setPresetId(id);
-    setSettingsState((s) => applyPreset(saved ?? getPreset(id).settings, s, pinned));
+    setSettingsState((s) => applyPreset(values ?? getPreset(id).settings, s, pinned));
   }, [pinned]);
+
+  /** Simple view's quality choice, which keeps the selected preset. */
+  const setSsimTarget = useCallback((ssimTarget: number) => {
+    setSettingsState((s) => ({ ...s, ssimTarget }));
+  }, []);
 
   /** Editing any field turns the selection into Custom, keeping the edited values. */
   const updateSettings = useCallback((patch: Partial<Settings>) => {
@@ -305,7 +310,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
 
   return {
     items, presetId, setPresetId, settings, notice, setNotice,
-    addFiles, selectPreset, updateSettings, setOverride, retry, cancelAll, remove, clear, reference,
+    addFiles, selectPreset, setSsimTarget, updateSettings, setOverride, retry, cancelAll, remove, clear, reference,
   };
 }
 

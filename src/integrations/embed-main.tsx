@@ -40,6 +40,7 @@ createRoot(document.getElementById('root')!).render(
       settings={settings}
       initialSizes={params.get('srcset-sizes') ?? undefined}
       embedded
+      initialView={params.get('view') === 'simple' ? 'simple' : undefined}
       // Safe to display: postMessage only delivers if the parent really has this origin.
       useTarget={target ? new URL(target).host : undefined}
       onUse={

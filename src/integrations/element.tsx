@@ -53,14 +53,15 @@ export interface OptimizedEventDetail {
  * Full optimizer UI. When the user clicks "Use N images" it dispatches
  * `optimized` (CustomEvent<OptimizedEventDetail>, bubbles, composed).
  *
- * Attributes: `preset` (preset id), `theme` (light | dark; default follows the OS), and settings that stay fixed
+ * Attributes: `preset` (preset id), `theme` (light | dark; default follows the OS), `view` (simple | advanced; default
+ * advanced), and settings that stay fixed
  * whichever preset the user picks: `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`,
  * `min-aspect` (e.g. "4:3": crop anything taller), `max-aspect`, `crop-position` (center | top | bottom | left | right),
  * `srcset-widths` (e.g. "600,1200": also export those widths, plus srcset HTML), `srcset-fallback` (true: JPEG copies
  * for a `<picture>`), `srcset-sizes` (the HTML's `sizes`, default 100vw).
  */
 export class ImageOptimizerElement extends HTMLElement {
-  static observedAttributes = ['preset', 'theme', 'srcset-sizes', ...SETTING_PARAMS];
+  static observedAttributes = ['preset', 'theme', 'view', 'srcset-sizes', ...SETTING_PARAMS];
   private root: Root | null = null;
   private mount: HTMLDivElement | null = null;
 
@@ -118,6 +119,7 @@ export class ImageOptimizerElement extends HTMLElement {
           settings={settings}
           initialSizes={this.getAttribute('srcset-sizes') ?? undefined}
           embedded
+          initialView={this.getAttribute('view') === 'simple' ? 'simple' : undefined}
           onUse={(items, sizes) => this.emit(items, sizes)}
         />
       </StrictMode>,

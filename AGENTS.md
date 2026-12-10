@@ -32,6 +32,7 @@ src/
     element.tsx              <image-optimizer> web component (React App in a shadow root, emits `optimized`)
     embed-main.tsx           iframe page (/embed): postMessage results to ?origin=
   pwa.ts                     service worker registration, install prompt (site only)
+  useSettingsView.ts         Simple or Advanced view; remembered on the site only
   useSavedPresets.ts         saved presets in localStorage (site only: off when `embedded`)
   App.tsx, main.tsx          UI shell (App props: initialPreset, embedded, onUse)
   store.ts                   useOptimizer(): items, settings, per-file overrides, retry/cancel; built on core
@@ -45,6 +46,7 @@ src/
     detectFormat.ts          magic-byte sniffing (JPEG/PNG/WebP/AVIF/HEIC; rejects GIF and animated WebP, PNG, AVIF)
     presets.ts               preset definitions; Settings type
     settingsSchema.ts        strict validation of a preset's settings; add new Settings fields here
+    simpleView.ts            Simple view's presets and quality words; when settings count as custom
     savedPresets.ts          saved preset names, merging and the JSON file format
     geometry.ts              inside/cover crop, minAspect/maxAspect clamp, crop position, never upscales
     params.ts                kebab-case settings for web component attributes and iframe URL params
@@ -83,6 +85,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Worker pool:** a replacement worker starts only when a job needs one, never on failure (an unloadable worker would respawn forever). A WASM trap or out-of-memory error marks the failure `fatal`, so the pool drops that worker: its cached WASM modules can't be trusted.
 - **Megapixel cap:** `probe()` only sees dimensions inside its header window, so the worker enforces `MAX_SOURCE_MP` again after decoding.
 - **Single-threaded WASM only** (no COOP/COEP headers needed). Parallelism comes from the worker pool.
+- **Settings views:** Simple and Advanced are views of the same `Settings`. Switching only hides or shows controls: it never changes settings or re-encodes. `mode` already means the quality mode, so the code says `view`. The site defaults to Simple and remembers the choice; embeds default to Advanced (`view` attribute or URL parameter) and don't touch storage. Settings Simple can't show are reported as "Custom settings", never reset (`hasCustomSettings`). e2e tests start in Advanced (`startInAdvanced` in `tests/e2e/helpers.ts`); `simple.spec.ts` turns that off.
 - **Saved presets are site only.** `useSavedPresets(!embedded)` reads and writes nothing in embeds: a web component's `localStorage` is the host page's, and iframe storage may be partitioned. `resolveSettings` and `getPreset` know built-in presets only. Ids are `saved:<name>`, so they can't collide with built-ins. `srcset` and `srcsetFallback` aren't stored. Imports are all or nothing. Stored data is never lost on write: entries this version can't read are written back untouched, and data from a newer file version blocks changes (an old tab can outlive a deploy). When changing `Settings`:
   - **New required setting:** avoid if an optional one will do. Fill in a default when reading, before validation, so old presets stay valid. Without one, they become unreadable (kept, but hidden).
   - **Breaking change** (a field renamed, or its meaning changed): bump `VERSION` in `lib/savedPresets.ts` and add a `migrate(file)` step that converts the previous version. Run it in both `parseStoredPresets` and `parsePresetFile`, so stored presets and imported files both upgrade. Migrations chain (v1 → v2 → v3). Older copies of the app can't read the result: they block changes to stored presets and refuse imports.
