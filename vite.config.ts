@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { libheifFile } from './vite.libheif.ts';
+import { serviceWorkerFile } from './vite.pwa.ts';
 
 const r = (p: string) => resolve(import.meta.dirname, p);
 
@@ -29,7 +30,7 @@ function vercelHeaders(): Plugin {
 
 // The public site: app, iframe embed page and integration examples.
 export default defineConfig({
-  plugins: [react(), tailwindcss(), vercelHeaders(), libheifFile()],
+  plugins: [react(), tailwindcss(), vercelHeaders(), libheifFile(), serviceWorkerFile()],
   worker: { format: 'es' },
   // jSquash codecs load their .wasm via `new URL(..., import.meta.url)`; pre-bundling breaks that.
   optimizeDeps: { exclude: ['@jsquash/jpeg', '@jsquash/webp', '@jsquash/oxipng', '@jsquash/resize', '@jsquash/png', '@jsquash/avif'] },

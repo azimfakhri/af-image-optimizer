@@ -1,0 +1,34 @@
+import { useEffect, useState } from 'react';
+import { installHelp } from '../lib/install';
+import { isInstalled, onInstallChange, promptInstall, canPromptInstall } from '../pwa';
+
+/** The browser's own prompt where there is one; otherwise short steps, since many people never find the install option. */
+export function InstallApp() {
+  const [, refresh] = useState(0);
+  useEffect(() => onInstallChange(() => refresh((n) => n + 1)), []);
+  if (isInstalled()) return null;
+  if (canPromptInstall()) {
+    return (
+      <button type="button" className="btn" onClick={() => void promptInstall()}>
+        Install app
+      </button>
+    );
+  }
+  const { steps, note } = installHelp(navigator.userAgent, navigator.maxTouchPoints);
+  return (
+    <details className="relative text-sm">
+      <summary className="cursor-pointer text-muted underline select-none">Install app</summary>
+      <div className="absolute left-0 z-10 mt-1 w-72 max-w-[calc(100vw-2rem)] space-y-2 rounded-lg border border-line bg-surface p-3 shadow-lg">
+        <p>Open it like any other app, even with no internet.</p>
+        {steps.length > 0 && (
+          <ol className="list-decimal space-y-1 pl-5">
+            {steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        )}
+        {note && <p className="text-muted">{note}</p>}
+      </div>
+    </details>
+  );
+}

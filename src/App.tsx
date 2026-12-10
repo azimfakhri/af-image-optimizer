@@ -4,6 +4,8 @@ import { DropZone } from './components/DropZone';
 import { FileRow } from './components/FileRow';
 import { PresetBar } from './components/PresetBar';
 import { SettingsPanel } from './components/SettingsPanel';
+import { InstallApp } from './components/InstallApp';
+import { OfflineStatus } from './components/OfflineStatus';
 import { ThemeToggle } from './components/ThemeToggle';
 import { canSaveToFolder, saveToFolder } from './lib/folderOutput';
 import { formatBytes, formatChange } from './lib/format';
@@ -97,7 +99,13 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
       <section aria-label="Settings" className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <PresetBar value={o.presetId} onChange={o.selectPreset} />
-          {!embedded && <ThemeToggle />}
+          {!embedded && (
+            <div className="flex items-center gap-3">
+              <OfflineStatus />
+              <InstallApp />
+              <ThemeToggle />
+            </div>
+          )}
         </div>
         <details className="group" open={wideScreen}>
           <summary className="cursor-pointer list-none text-sm text-muted select-none [&::-webkit-details-marker]:hidden">
