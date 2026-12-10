@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeGeometry, formatAspect, parseAspect } from '../../src/lib/geometry';
+import { isAcceptedImage } from '../../src/lib/folderInput';
 import { settingsFromParams } from '../../src/lib/params';
 import { pastedName, outputName, reserveName, uniquePath } from '../../src/lib/naming';
 import { convertQuality, getPreset, mergeSettings, qualityRange } from '../../src/lib/presets';
@@ -76,6 +77,16 @@ describe('settingsFromParams', () => {
     const conflict = from({ 'min-aspect': '16:9', 'max-aspect': '4:3' });
     expect(conflict.settings).toEqual({});
     expect(conflict.errors[0]).toMatch(/larger than max-aspect/);
+  });
+});
+
+describe('isAcceptedImage', () => {
+  it('matches by extension or MIME type, HEIC included', () => {
+    expect(isAcceptedImage({ name: 'IMG_0001.HEIC', type: '' })).toBe(true);
+    expect(isAcceptedImage({ name: 'photo', type: 'image/heif' })).toBe(true);
+    expect(isAcceptedImage({ name: 'scan.jfif', type: 'application/octet-stream' })).toBe(true);
+    expect(isAcceptedImage({ name: 'notes.txt', type: 'text/plain' })).toBe(false);
+    expect(isAcceptedImage({ name: 'anim.gif', type: 'image/gif' })).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { createOptimizer, OptimizeError, probe, type Optimizer, type Probe } from './core';
 import type { InputFormat } from './lib/detectFormat';
-import type { Picked } from './lib/folderInput';
+import { isAcceptedImage, type Picked } from './lib/folderInput';
 import { baseName, reserveName } from './lib/naming';
 import { DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
 
@@ -106,7 +106,6 @@ function reducer(state: Item[], a: Action): Item[] {
   }
 }
 
-const IMAGE_NAME = /\.(jpe?g|jfif|jpe|pjpe?g|pjp|png|webp|avif|heic|heif)$/i;
 
 type Runnable = Pick<Item, 'id' | 'file' | 'relativePath' | 'outName' | 'probe' | 'override'>;
 
@@ -195,7 +194,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
       const taken = new Set(itemsRef.current.map((i) => (folder(i.relativePath) + baseName(i.outName)).toLowerCase()));
       for (const p of picked) {
         // Quietly skip non-images found while walking folders (.DS_Store, .txt…).
-        if (p.relativePath.includes('/') && !IMAGE_NAME.test(p.file.name) && !p.file.type.startsWith('image/')) {
+        if (p.relativePath.includes('/') && !isAcceptedImage(p.file) && !p.file.type.startsWith('image/')) {
           skipped++;
           continue;
         }
