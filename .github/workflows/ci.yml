@@ -27,6 +27,8 @@ jobs:
       - run: npm run build
       - run: npm run build:lib
       - run: node scripts/check-libheif.mjs dist dist-lib
+      - if: startsWith(github.head_ref, 'release/')
+        run: node scripts/check-cdn-snippet.mjs
 
   e2e:
     runs-on: ubuntu-latest

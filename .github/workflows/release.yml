@@ -35,6 +35,8 @@ jobs:
       - run: npm run lint
       - run: npx tsc -b
       - run: node scripts/licenses.mjs
+      - run: npm run build:lib
+      - run: node scripts/check-cdn-snippet.mjs
       # prepublishOnly runs the unit tests, builds dist-lib and checks libheif.
       - run: npm publish --provenance --access public
       - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
