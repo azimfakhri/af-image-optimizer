@@ -1,23 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MAX_SAVED_PRESETS, makePreset, mergePresets, parsePresetFile, parseStoredPresets, serializePresets } from './lib/savedPresets';
+import { MAX_SAVED_PRESETS, makePreset, mergePresets, parsePresetFile, parseStoredPresets, serializePresets, withoutNames, type StoredPresets } from './lib/savedPresets';
 import type { Preset, Settings } from './lib/presets';
 
 const KEY = 'af-image-optimizer:presets';
 
-function read(): Preset[] {
+const EMPTY: StoredPresets = { presets: [], unreadable: [], newer: false };
+
+function read(): StoredPresets {
   try {
     return parseStoredPresets(localStorage.getItem(KEY) ?? '');
   } catch {
-    return [];
+    return EMPTY;
   }
 }
 
-function write(presets: Preset[]): void {
+function readForChange(): StoredPresets {
+  const stored = read();
+  if (stored.newer) throw new Error('Your saved presets were last changed by a newer version of this app. Reload the page to use them.');
+  return stored;
+}
+
+function write(presets: Preset[], unreadable: unknown[]): void {
   try {
-    if (presets.length) localStorage.setItem(KEY, serializePresets(presets));
+    if (presets.length || unreadable.length) localStorage.setItem(KEY, serializePresets(presets, unreadable));
     else localStorage.removeItem(KEY);
   } catch {
-    throw new Error("Couldn't save: this browser is blocking or out of site storage.");
+    throw new Error("Couldn't update your saved presets: this browser is blocking or out of site storage.");
   }
 }
 
@@ -26,12 +34,12 @@ function write(presets: Preset[]): void {
  * page (web component) or may be partitioned (iframe), and nothing is read or written.
  */
 export function useSavedPresets(enabled: boolean) {
-  const [presets, setPresets] = useState<Preset[]>(() => (enabled ? read() : []));
+  const [presets, setPresets] = useState<Preset[]>(() => (enabled ? read().presets : []));
 
   useEffect(() => {
     if (!enabled) return;
     const onStorage = (e: StorageEvent) => {
-      if (e.key === KEY || e.key === null) setPresets(read());
+      if (e.key === KEY || e.key === null) setPresets(read().presets);
     };
     addEventListener('storage', onStorage);
     return () => removeEventListener('storage', onStorage);
@@ -39,9 +47,10 @@ export function useSavedPresets(enabled: boolean) {
 
   // Each change starts from storage, so it can't undo a change made in another tab.
   const add = useCallback((added: Preset[]) => {
-    const merged = mergePresets(read(), added);
+    const stored = readForChange();
+    const merged = mergePresets(stored.presets, added);
     if (merged.presets.length > MAX_SAVED_PRESETS) throw new Error(`You can keep up to ${MAX_SAVED_PRESETS} presets. Delete some first.`);
-    write(merged.presets);
+    write(merged.presets, withoutNames(stored.unreadable, added));
     setPresets(merged.presets);
     return merged.replaced;
   }, []);
@@ -64,8 +73,9 @@ export function useSavedPresets(enabled: boolean) {
   );
 
   const remove = useCallback((id: string) => {
-    const left = read().filter((p) => p.id !== id);
-    write(left);
+    const stored = readForChange();
+    const left = stored.presets.filter((p) => p.id !== id);
+    write(left, stored.unreadable);
     setPresets(left);
   }, []);
 

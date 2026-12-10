@@ -18,22 +18,37 @@ export function checkName(raw: string): { name: string } | { error: string } {
   return { name };
 }
 
-/** Responsive export isn't part of a preset: it survives preset switches, and is set separately. */
+/**
+ * Responsive export isn't part of a preset: it survives preset switches, and is set separately. `cover` with a size
+ * cleared saves as `inside`, which is how the encoder treats it, because the panel allows that state.
+ */
 export function makePreset(name: string, settings: Settings): Preset {
   const { srcset: _srcset, srcsetFallback: _fallback, ...kept } = settings;
   const defined = Object.fromEntries(Object.entries(kept).filter(([, v]) => v !== undefined));
+  if (kept.fit === 'cover' && !(kept.maxWidth && kept.maxHeight)) defined.fit = 'inside';
   return { id: idFor(name), label: name, hint: '', settings: parseSettings(defined) };
 }
 
-/** Adds presets, replacing any with the same name (ignoring case). */
+/** Adds presets, replacing any with the same name (ignoring case). Within `added`, the last of a name wins. */
 export function mergePresets(list: Preset[], added: Preset[]): { presets: Preset[]; replaced: number } {
-  const ids = new Set(added.map((p) => p.id));
+  const unique = [...new Map(added.map((p) => [p.id, p])).values()];
+  const ids = new Set(unique.map((p) => p.id));
   const kept = list.filter((p) => !ids.has(p.id));
-  return { presets: [...kept, ...added], replaced: list.length - kept.length };
+  return { presets: [...kept, ...unique], replaced: list.length - kept.length };
 }
 
-export function serializePresets(presets: Preset[]): string {
-  return JSON.stringify({ app: APP, version: VERSION, presets: presets.map((p) => ({ name: p.label, settings: p.settings })) }, null, 2);
+/** `unreadable`: stored entries this version can't read. They're written back untouched, never dropped. */
+export function serializePresets(presets: Preset[], unreadable: unknown[] = []): string {
+  return JSON.stringify({ app: APP, version: VERSION, presets: [...presets.map((p) => ({ name: p.label, settings: p.settings })), ...unreadable] }, null, 2);
+}
+
+/** Stored entries with the same name are the user's to replace, even if this version can't read them. */
+export function withoutNames(unreadable: unknown[], names: Preset[]): unknown[] {
+  const taken = new Set(names.map((p) => p.label.toLowerCase()));
+  return unreadable.filter((entry) => {
+    const name = (entry as { name?: unknown } | null)?.name;
+    return !(typeof name === 'string' && taken.has(name.trim().toLowerCase()));
+  });
 }
 
 function entries(text: string): unknown[] {
@@ -68,18 +83,35 @@ export function parsePresetFile(text: string): Preset[] {
   return mergePresets([], list.map(parseEntry)).presets;
 }
 
-/** For what's already stored: keeps the good entries, so one bad entry can't lose the user's other presets. */
-export function parseStoredPresets(text: string): Preset[] {
+export interface StoredPresets {
+  presets: Preset[];
+  /** Entries this version can't read, such as ones saved by a newer version. Kept when writing. */
+  unreadable: unknown[];
+  /** Saved by a newer file format: nothing here can be read, so writing would lose it. */
+  newer: boolean;
+}
+
+/**
+ * For what's already stored. Nothing the user saved may be lost here: this can run in an old tab after a deploy, and
+ * whatever comes back is written over the original on the next change. Only data that was never readable is dropped.
+ */
+export function parseStoredPresets(text: string): StoredPresets {
+  let file: { app?: unknown; version?: unknown; presets?: unknown } | null = null;
   try {
-    const good = entries(text).flatMap((entry) => {
-      try {
-        return [parseEntry(entry)];
-      } catch {
-        return [];
-      }
-    });
-    return mergePresets([], good).presets;
+    file = JSON.parse(text);
   } catch {
-    return [];
+    /* Corrupt, or nothing stored yet. */
   }
+  if (file?.app !== APP || !Array.isArray(file.presets)) return { presets: [], unreadable: [], newer: false };
+  if (typeof file.version === 'number' && file.version > VERSION) return { presets: [], unreadable: [], newer: true };
+  const presets: Preset[] = [];
+  const unreadable: unknown[] = [];
+  for (const entry of file.presets) {
+    try {
+      presets.push(parseEntry(entry));
+    } catch {
+      unreadable.push(entry);
+    }
+  }
+  return { presets: mergePresets([], presets).presets, unreadable, newer: false };
 }

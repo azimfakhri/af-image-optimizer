@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CompareModal } from './components/CompareModal';
 import { DropZone } from './components/DropZone';
 import { FileRow } from './components/FileRow';
@@ -60,6 +60,17 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   const o = useOptimizer(initialPreset, settings);
   const saved = useSavedPresets(!embedded);
   const savedPresets = useMemo(() => saved.presets.map((p) => ({ ...p, hint: summarize(p.settings) })), [saved.presets]);
+  const { presetId, setPresetId, selectPreset } = o;
+  // An import or another tab can change or delete the selected preset: its chip must keep matching what's in use.
+  const selected = useRef({ id: presetId, json: '' });
+  useEffect(() => {
+    const active = presetId.startsWith('saved:') ? saved.presets.find((p) => p.id === presetId) : undefined;
+    const json = active ? JSON.stringify(active.settings) : '';
+    const changed = selected.current.id === presetId && selected.current.json !== json;
+    selected.current = { id: presetId, json };
+    if (presetId.startsWith('saved:') && !active) setPresetId('custom');
+    else if (active && changed) selectPreset(active.id, active.settings);
+  }, [presetId, saved.presets, setPresetId, selectPreset]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
   /** `sizes` for the srcset HTML snippet; UI-only, so editing it doesn't re-encode. */

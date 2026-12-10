@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { expect, test } from './helpers.ts';
+import { expect, selectPreset, test } from './helpers.ts';
 
 const KEY = 'af-image-optimizer:presets';
 const summary = (page: Page) => page.locator('summary', { hasText: 'Settings:' });
@@ -12,6 +12,11 @@ async function savePreset(page: Page, name: string) {
   await expect(page.getByRole('radio', { name, exact: true })).toBeChecked();
 }
 
+const SETTINGS = { fit: 'inside', format: 'auto', opaqueFormat: 'webp', mode: 'smart', quality: 80, ssimTarget: 0.98, targetKB: 200, suffix: '' };
+const presetFile = (presets: unknown[], version = 1) => JSON.stringify({ app: 'af-image-optimizer', version, presets });
+const stored = (page: Page) => page.evaluate((k) => localStorage.getItem(k), KEY);
+const store = (page: Page, value: string) => page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, value]);
+const notice = (page: Page, text: string) => expect(page.getByRole('status').filter({ hasText: text })).toBeVisible();
 const file = (text: string) => ({ name: 'presets.json', mimeType: 'application/json', buffer: Buffer.from(text) });
 
 test.beforeEach(async ({ page }) => {
@@ -124,4 +129,93 @@ test('embeds have no saved presets and leave storage alone', async ({ page }) =>
   await expect(element.getByRole('radio', { name: 'Thumbnail', exact: true })).toBeVisible();
   await expect(element.getByRole('radio', { name: 'Mine', exact: true })).toHaveCount(0);
   await expect(element.getByRole('button', { name: 'Save as preset' })).toHaveCount(0);
+});
+
+test('names that differ only by case import as one preset', async ({ page }) => {
+  await page.getByLabel('Presets file').setInputFiles(file(presetFile([{ name: 'Blog', settings: { ...SETTINGS, maxWidth: 800 } }, { name: 'BLOG', settings: { ...SETTINGS, maxWidth: 1200 } }])));
+  await notice(page, 'Imported 1 preset.');
+  await expect(page.getByRole('radio', { name: 'Blog', exact: true })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'BLOG', exact: true }).click();
+  await expect(summary(page)).toContainText('1200 px wide');
+});
+
+test('an import that replaces the selected preset applies it', async ({ page }) => {
+  await page.getByLabel('Max width').fill('800');
+  await savePreset(page, 'Blog');
+  await page.getByLabel('Presets file').setInputFiles(file(presetFile([{ name: 'Blog', settings: { ...SETTINGS, maxWidth: 1200 } }])));
+  await expect(summary(page)).toContainText('1200 px wide');
+  await expect(page.getByRole('radio', { name: 'Blog', exact: true })).toBeChecked();
+});
+
+test('deleting the selected preset in another tab moves this one to Custom', async ({ page, context }) => {
+  await page.getByLabel('Max width').fill('800');
+  await savePreset(page, 'Blog');
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.getByRole('radio', { name: 'Blog', exact: true }).click();
+  other.once('dialog', (d) => d.accept());
+  await other.getByRole('button', { name: 'Delete preset' }).click();
+  await expect(page.getByRole('radio', { name: 'Custom', exact: true })).toBeChecked();
+  await expect(summary(page)).toContainText('800 px wide');
+});
+
+test('a cover preset with a size cleared can be saved', async ({ page }) => {
+  await selectPreset(page, 'WhatsApp / Facebook');
+  await page.getByLabel('Max height').fill('');
+  await savePreset(page, 'Link');
+  expect(JSON.parse((await stored(page))!).presets[0].settings.fit).toBe('inside');
+});
+
+test('the panel keeps values inside what a preset can hold', async ({ page }) => {
+  await page.getByRole('radio', { name: 'Target size' }).click();
+  await page.getByLabel('Target size in KB').fill('200000');
+  await expect(page.getByLabel('Target size in KB')).toHaveValue('100000');
+  await page.getByLabel('Max width').fill('99999');
+  await expect(page.getByLabel('Max width')).toHaveValue('20000');
+  await savePreset(page, 'Big');
+});
+
+test('presets from a newer version are not overwritten', async ({ page }) => {
+  const newer = presetFile([{ name: 'Old', settings: SETTINGS }], 2);
+  await store(page, newer);
+  await page.reload();
+  await page.getByRole('button', { name: 'Save as preset' }).click();
+  await page.getByLabel('Preset name').fill('New');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await notice(page, 'newer version');
+  await expect(page.getByRole('radio', { name: 'New', exact: true })).toHaveCount(0);
+  expect(await stored(page)).toBe(newer);
+});
+
+test('entries this version cannot read survive a save and a delete', async ({ page }) => {
+  const future = { name: 'Future', settings: { ...SETTINGS, lqip: 'blur' } };
+  await store(page, presetFile([future]));
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Future', exact: true })).toHaveCount(0);
+  await savePreset(page, 'New');
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Delete preset' }).click();
+  await expect(page.getByRole('radio', { name: 'New', exact: true })).toHaveCount(0);
+  expect(JSON.parse((await stored(page))!).presets).toEqual([future]);
+});
+
+test('an unsafe suffix in a file is refused', async ({ page }) => {
+  await page.getByLabel('Presets file').setInputFiles(file(presetFile([{ name: 'Long', settings: { ...SETTINGS, suffix: 'x'.repeat(300) } }])));
+  await notice(page, 'Nothing imported.');
+  await expect(page.getByRole('radio', { name: 'Long', exact: true })).toHaveCount(0);
+});
+
+test('a failed delete says what failed', async ({ page }) => {
+  await savePreset(page, 'Blog');
+  await page.evaluate(() => {
+    const fail = () => {
+      throw new DOMException('blocked', 'QuotaExceededError');
+    };
+    Storage.prototype.setItem = fail;
+    Storage.prototype.removeItem = fail;
+  });
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Delete preset' }).click();
+  await notice(page, "Couldn't update your saved presets");
+  await expect(page.getByRole('radio', { name: 'Blog', exact: true })).toBeChecked();
 });

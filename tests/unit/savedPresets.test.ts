@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRESETS, applyPreset, getPreset, type Settings } from '../../src/lib/presets';
-import { MAX_SAVED_PRESETS, checkName, makePreset, mergePresets, parsePresetFile, parseStoredPresets, serializePresets } from '../../src/lib/savedPresets';
+import { MAX_SAVED_PRESETS, checkName, makePreset, mergePresets, parsePresetFile, parseStoredPresets, serializePresets, withoutNames } from '../../src/lib/savedPresets';
 import { parseSettings } from '../../src/lib/settingsSchema';
 
 const base = getPreset('content').settings;
@@ -49,6 +49,10 @@ describe('checkName', () => {
 
 describe('makePreset', () => {
   const settings: Settings = { ...base, maxHeight: undefined, srcset: [600], srcsetFallback: true };
+  it('saves cover with a size cleared as inside', () => {
+    expect(makePreset('Link', { ...base, fit: 'cover', maxWidth: 1200, maxHeight: undefined }).settings.fit).toBe('inside');
+    expect(makePreset('Link', { ...base, fit: 'cover', maxWidth: 1200, maxHeight: 630 }).settings.fit).toBe('cover');
+  });
   it('leaves out responsive export and unset fields', () => {
     const { settings: kept } = makePreset('Blog', settings);
     expect(kept).not.toHaveProperty('srcset');
@@ -91,11 +95,37 @@ describe('preset files', () => {
     expect(() => parsePresetFile(text)).toThrow(/"Bad": format/);
   });
 
-  it('stored presets keep the good entries', () => {
-    const text = file([{ name: 'Good', settings: base }, { name: 'Bad', settings: { ...base, format: 'gif' } }]);
-    expect(parseStoredPresets(text).map((p) => p.label)).toEqual(['Good']);
-    expect(parseStoredPresets('garbage')).toEqual([]);
-    expect(parseStoredPresets('')).toEqual([]);
+  it('keeps the last of names that differ only by case', () => {
+    const presets = parsePresetFile(file([{ name: 'Blog', settings: { ...base, maxWidth: 800 } }, { name: 'BLOG', settings: { ...base, maxWidth: 1200 } }]));
+    expect(presets.map((p) => [p.label, p.settings.maxWidth])).toEqual([['BLOG', 1200]]);
+  });
+
+  it('rejects an unsafe suffix', () => {
+    for (const suffix of ['x'.repeat(41), 'a\nb', 'a\u0000b', 'a\tb']) expect(() => parseSettings({ ...base, suffix })).toThrow(/suffix/);
+    expect(parseSettings({ ...base, suffix: 'x'.repeat(40) }).suffix).toHaveLength(40);
+  });
+});
+
+describe('parseStoredPresets', () => {
+  const future = { name: 'Future', settings: { ...base, lqip: 'blur' } };
+
+  it('reads nothing from empty or corrupt data, and may overwrite it', () => {
+    for (const text of ['', 'garbage', '{"a":1}', 'null']) expect(parseStoredPresets(text)).toEqual({ presets: [], unreadable: [], newer: false });
+  });
+
+  it('keeps entries it cannot read, for writing back', () => {
+    const stored = parseStoredPresets(file([{ name: 'Good', settings: base }, future]));
+    expect(stored.presets.map((p) => p.label)).toEqual(['Good']);
+    expect(stored.unreadable).toEqual([future]);
+    expect(JSON.parse(serializePresets(stored.presets, stored.unreadable)).presets[1]).toEqual(future);
+  });
+
+  it('flags a newer file version', () => {
+    expect(parseStoredPresets(file([{ name: 'Good', settings: base }], { version: 2 }))).toEqual({ presets: [], unreadable: [], newer: true });
+  });
+
+  it('lets the user replace an unreadable entry by name', () => {
+    expect(withoutNames([future, 'odd', null], [makePreset('FUTURE', base)])).toEqual(['odd', null]);
   });
 });
 

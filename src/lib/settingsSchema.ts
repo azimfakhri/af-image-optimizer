@@ -11,10 +11,11 @@ const ENUMS = {
 const REQUIRED = ['fit', 'format', 'opaqueFormat', 'mode', 'quality', 'ssimTarget', 'targetKB', 'suffix'] as const;
 const OPTIONAL = ['maxWidth', 'maxHeight', 'minAspect', 'maxAspect', 'cropPosition'] as const;
 const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
-const MAX_DIMENSION = 20000;
-const MAX_TARGET_KB = 100000;
-/** The characters the suffix field removes, because they can't be in a file name. */
-const BAD_SUFFIX = /[\\/:*?"<>|]/;
+export const MAX_DIMENSION = 20000;
+export const MAX_TARGET_KB = 100000;
+export const MAX_SUFFIX_LENGTH = 40;
+/** What can't be in a file name: the suffix field removes these, and files containing them are refused. */
+export const BAD_SUFFIX_CHARS = /[\\/:*?"<>|\p{Cc}]/gu;
 
 function wholeNumber(key: string, value: unknown, max: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) throw new TypeError(`${key} must be a whole number from 1 to ${max}.`);
@@ -48,7 +49,9 @@ export function parseSettings(value: unknown): Settings {
     throw new TypeError(`quality must be a whole number from ${minQuality} to ${maxQuality} for this format.`);
   }
   if (typeof v.ssimTarget !== 'number' || !(v.ssimTarget >= 0.01 && v.ssimTarget <= 1)) throw new TypeError('ssimTarget must be a number from 0.01 to 1.');
-  if (typeof v.suffix !== 'string' || BAD_SUFFIX.test(v.suffix)) throw new TypeError('suffix must be text without any of \\ / : * ? " < > |.');
+  if (typeof v.suffix !== 'string' || v.suffix.length > MAX_SUFFIX_LENGTH || v.suffix.search(BAD_SUFFIX_CHARS) !== -1) {
+    throw new TypeError(`suffix must be up to ${MAX_SUFFIX_LENGTH} characters, without control characters or any of \\ / : * ? " < > |.`);
+  }
 
   const out: Settings = {
     fit: oneOf('fit', v.fit),
