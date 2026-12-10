@@ -90,4 +90,4 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.
-Skipped for now: SEO landing pages. Published to npm (0.4.0). HEIC input done. AVIF output done. Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). Phase 2: crop/focal point, LQIP export, saved presets, PWA.
+Skipped for now: SEO landing pages. Published to npm (0.5.0). HEIC input done. AVIF output done. Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). Phase 2: crop/focal point, LQIP export, saved presets, PWA.
