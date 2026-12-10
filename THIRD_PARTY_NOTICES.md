@@ -5,6 +5,7 @@ Image Optimizer's own code is MIT (see [LICENSE](LICENSE)). The site and the npm
 | Component | Used for | License |
 |---|---|---|
 | [jSquash](https://github.com/jamsinclair/jSquash) (`@jsquash/jpeg`, `webp`, `avif`, `oxipng`, `resize`), wrapping MozJPEG, libwebp, libavif + libaom, oxipng and a Lanczos3 resizer | Encoding, resizing | Apache-2.0 (wrapped codecs: BSD-style / IJG / MIT) |
+| [libavif](https://github.com/AOMediaCodec/libavif) 1.0.1, with [libaom](https://aomedia.googlesource.com/aom/) 3.7.0 and libsharpyuv (from libwebp), compiled to WebAssembly in `@jsquash/avif` | AVIF encoding (separate chunk, loaded only when AVIF is chosen) | libavif: BSD-2-Clause. libaom: BSD-2-Clause plus the [Alliance for Open Media Patent License 1.0](https://aomedia.org/license/patent-license/) ([LICENSE](https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0/LICENSE), [PATENTS](https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0/PATENTS)). libsharpyuv: BSD-3-Clause |
 | [fflate](https://github.com/101arrowz/fflate) | ZIP | MIT |
 | [React](https://react.dev) | UI, web component | MIT |
 | [libheif-js](https://github.com/catdad-experiments/libheif-js) 1.23.5: [libheif](https://github.com/strukturag/libheif) + [libde265](https://github.com/strukturag/libde265) compiled to WebAssembly | HEIC/HEIF decoding in browsers without native support | **LGPL-3.0** |
@@ -15,5 +16,7 @@ Image Optimizer's own code is MIT (see [LICENSE](LICENSE)). The site and the npm
 - **Source:** https://github.com/catdad-experiments/libheif-js (build scripts), https://github.com/strukturag/libheif and https://github.com/strukturag/libde265.
 - **Replacing it:** you may swap that file for your own build of libheif-js. It must default-export a factory returning an object with `HeifDecoder` (the libheif-js API). Keep the file name, or update the `import()` in `assets/heic-*.js`.
 - **License text:** full LGPL-3.0 and GPL-3.0 texts in [licenses/libheif-LICENSE.txt](licenses/libheif-LICENSE.txt).
+
+AV1 (AVIF) is royalty-free: libaom's PATENTS file grants a patent licence from AOMedia's members, which ends for anyone who sues over AV1 patents.
 
 HEIC images are HEVC (H.265)-compressed. HEVC is covered by patents held by patent pools; software copyright licences don't grant patent rights.
