@@ -19,7 +19,24 @@ export interface Output {
  * Fails a test on uncaught page errors, CSP violations and any request that could carry image data off the device
  * (anything not same-origin, or anything that isn't a GET).
  */
-export const test = base.extend<{ guard: void }>({
+export const test = base.extend<{ guard: void; advancedView: void; startInAdvanced: boolean }>({
+  /** The site defaults to Simple view; most tests exercise the full panel. `simple.spec.ts` turns this off. */
+  startInAdvanced: [true, { option: true }],
+  advancedView: [
+    async ({ context, startInAdvanced }, provide) => {
+      if (startInAdvanced) {
+        await context.addInitScript(() => {
+          try {
+            localStorage.setItem('af-image-optimizer:view', 'advanced');
+          } catch {
+            /* Pages without storage, such as about:blank. */
+          }
+        });
+      }
+      await provide();
+    },
+    { auto: true },
+  ],
   guard: [
     async ({ page, baseURL }, use) => {
       const problems: string[] = [];

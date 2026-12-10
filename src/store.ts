@@ -237,15 +237,19 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     [],
   );
 
-  /** Built-in presets by id; the site passes saved presets, which `getPreset` doesn't know. */
-  const selectPreset = useCallback((id: string, saved?: Settings) => {
+  /** Built-in presets by id. `values` replaces the preset's own: saved presets, which `getPreset` doesn't know, and a kept quality choice. */
+  const selectPreset = useCallback((id: string, values?: Settings) => {
     setPresetId(id);
-    setSettingsState((s) => applyPreset(saved ?? getPreset(id).settings, s, pinned));
+    setSettingsState((s) => applyPreset(values ?? getPreset(id).settings, s, pinned));
   }, [pinned]);
 
-  /** Editing any field turns the selection into Custom, keeping the edited values. */
+  /**
+   * Editing a field turns the selection into Custom, keeping the edited values. The smart quality level is a choice on
+   * top of a built-in preset, so it keeps the selection; a saved preset includes its own level, so there it's an edit.
+   */
   const updateSettings = useCallback((patch: Partial<Settings>) => {
-    if (Object.keys(patch).some((k) => !NOT_IN_PRESETS.has(k))) setPresetId('custom');
+    const edited = Object.keys(patch).filter((k) => !NOT_IN_PRESETS.has(k));
+    if (edited.length) setPresetId((id) => (edited.every((k) => k === 'ssimTarget') && !id.startsWith('saved:') ? id : 'custom'));
     setSettingsState((s) => mergeSettings(s, patch));
   }, []);
 

@@ -5,16 +5,19 @@ import { FileRow } from './components/FileRow';
 import { PresetBar } from './components/PresetBar';
 import { SavedPresetControls } from './components/SavedPresetControls';
 import { SettingsPanel } from './components/SettingsPanel';
+import { SimpleSettings } from './components/SimpleSettings';
 import { InstallApp } from './components/InstallApp';
 import { OfflineStatus } from './components/OfflineStatus';
 import { ThemeToggle } from './components/ThemeToggle';
 import { canSaveToFolder, saveToFolder } from './lib/folderOutput';
 import { formatBytes, formatChange } from './lib/format';
 import { formatAspect } from './lib/geometry';
-import type { Settings } from './lib/presets';
+import { getPreset, type Settings } from './lib/presets';
+import { withQualityChoice, type SettingsView } from './lib/simpleView';
 import { buildZip, download } from './lib/zip';
 import { resultFiles, useOptimizer, type Item } from './store';
 import { useSavedPresets } from './useSavedPresets';
+import { useSettingsView } from './useSettingsView';
 
 export interface AppProps {
   initialPreset?: string;
@@ -31,6 +34,8 @@ export interface AppProps {
   onUse?: (items: Item[], sizes: string) => void;
   /** Who receives the files from `onUse`, for the privacy note. Default "this site". */
   useTarget?: string;
+  /** Starting settings view in an embed. The site remembers the user's choice instead. */
+  initialView?: SettingsView;
 }
 
 const wideScreen = typeof matchMedia === 'undefined' || matchMedia('(min-width: 640px)').matches;
@@ -56,8 +61,9 @@ function privacyNote(handsOff: boolean, target = 'this site'): string {
   return handsOff ? `Processed on your device. When you click Use, the images go to ${target}.` : 'Processed on your device. Your images are never uploaded.';
 }
 
-export default function App({ initialPreset, settings, initialSizes, embedded, onUse, useTarget }: AppProps) {
+export default function App({ initialPreset, settings, initialSizes, embedded, onUse, useTarget, initialView }: AppProps) {
   const o = useOptimizer(initialPreset, settings);
+  const [view, setView] = useSettingsView(embedded, initialView);
   const saved = useSavedPresets(!embedded);
   const savedPresets = useMemo(() => saved.presets.map((p) => ({ ...p, hint: summarize(p.settings) })), [saved.presets]);
   const { presetId, setPresetId, selectPreset } = o;
@@ -84,6 +90,9 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   );
   const outputs = () => done.flatMap((i) => resultFiles(i.result!));
   const comparedItem = comparing ? o.items.find((i) => i.id === comparing) : undefined;
+
+  /** Both views choose presets the same way, so quality doesn't reset in one of them. */
+  const choosePreset = (id: string) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings ?? withQualityChoice(getPreset(id).settings, o.settings));
 
   const zipAll = async () => {
     setBusyAction('Zipping…');
@@ -112,8 +121,19 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:py-8">
       <section aria-label="Settings" className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <PresetBar value={o.presetId} saved={savedPresets} onChange={(id) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings)} />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="radiogroup" aria-label="Settings view" className="flex gap-2">
+            {(
+              [
+                ['simple', 'Simple'],
+                ['advanced', 'Advanced'],
+              ] as [SettingsView, string][]
+            ).map(([v, label]) => (
+              <button key={v} type="button" role="radio" aria-checked={view === v} className={`chip ${view === v ? 'chip-on' : ''}`} onClick={() => setView(v)}>
+                {label}
+              </button>
+            ))}
+          </div>
           {!embedded && (
             <div className="relative flex flex-wrap items-center gap-3">
               <OfflineStatus />
@@ -122,24 +142,40 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
             </div>
           )}
         </div>
-        {!embedded && (
-          <SavedPresetControls
-            saved={saved}
+        {view === 'simple' && (
+          <SimpleSettings
             settings={o.settings}
-            active={savedPresets.find((p) => p.id === o.presetId)}
-            onSaved={(preset) => o.setPresetId(preset.id)}
-            onDeleted={() => o.setPresetId('custom')}
+            presetId={o.presetId}
+            saved={savedPresets}
+            pinned={settings}
+            summary={summarize(o.settings)}
+            onPreset={choosePreset}
+            onQuality={(ssimTarget) => o.updateSettings({ ssimTarget })}
+            onAdvanced={() => setView('advanced')}
           />
         )}
-        <details className="group" open={wideScreen}>
-          <summary className="cursor-pointer list-none text-sm text-muted select-none [&::-webkit-details-marker]:hidden">
-            <span className="inline-block transition-transform group-open:rotate-90">▸</span> Settings:{' '}
-            {summarize(o.settings)}
-          </summary>
-          <div className="mt-2">
-            <SettingsPanel s={o.settings} onChange={o.updateSettings} sizes={sizes} onSizes={setSizes} />
-          </div>
-        </details>
+        {/* Hidden, not unmounted, so a half-typed name or an open section survives switching view. */}
+        <div hidden={view === 'simple'} className="space-y-3">
+          <PresetBar value={o.presetId} saved={savedPresets} onChange={choosePreset} />
+          {!embedded && (
+            <SavedPresetControls
+              saved={saved}
+              settings={o.settings}
+              active={savedPresets.find((p) => p.id === o.presetId)}
+              onSaved={(preset) => o.setPresetId(preset.id)}
+              onDeleted={() => o.setPresetId('custom')}
+            />
+          )}
+          <details className="group" open={wideScreen}>
+            <summary className="cursor-pointer list-none text-sm text-muted select-none [&::-webkit-details-marker]:hidden">
+              <span className="inline-block transition-transform group-open:rotate-90">▸</span> Settings:{' '}
+              {summarize(o.settings)}
+            </summary>
+            <div className="mt-2">
+              <SettingsPanel s={o.settings} onChange={o.updateSettings} sizes={sizes} onSizes={setSizes} />
+            </div>
+          </details>
+        </div>
       </section>
 
       <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} />
@@ -157,7 +193,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
         <>
           <ul className="space-y-2" aria-label="Files">
             {o.items.map((it) => (
-              <FileRow key={it.id} item={it} sizes={sizes} onRemove={o.remove} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} />
+              <FileRow key={it.id} item={it} simple={view === 'simple'} sizes={sizes} onRemove={o.remove} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} />
             ))}
           </ul>
           <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur">

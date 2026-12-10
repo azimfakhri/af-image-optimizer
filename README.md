@@ -77,6 +77,7 @@ Updates arrive by themselves the next time you open it online. Browsers can clea
 The embed, web component and npm package don't use any of this.
 
 ## Features
+- **Simple and Advanced views:** Simple asks what the images are for and offers smaller file, balanced or best quality. Advanced has every control. The site starts in Simple and remembers your choice. Switching view never changes your settings.
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
 - Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file.
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
@@ -216,6 +217,7 @@ Always pin a version: an unpinned URL runs whatever is published next, on your s
 |---|---|
 | `preset` | any preset id (initial selection) |
 | `theme` | `light`, `dark`, or omit to follow the OS |
+| `view` | `simple` or `advanced` (default): the starting settings view. Users can switch. Changing it later has no effect |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the library options (kebab-case). Stay fixed when the user switches preset. Invalid values are ignored with a console warning |
 | `srcset-widths`, `srcset-fallback` | responsive export, e.g. `srcset-widths="600,1200" srcset-fallback="true"`. `detail.files` then holds every variant; each result gets `variants` (File[]) and `html` |
 | `srcset-sizes` | initial `sizes` for `html` (default `100vw`); the user can change it in the panel. `html` uses bare file names, matching `files` |
@@ -295,6 +297,7 @@ For sites where you can only paste HTML. Use the hosted version, or your own dep
 |---|---|
 | `preset` | initial preset |
 | `theme` | `light` or `dark` |
+| `view` | `simple` or `advanced` (default): the starting settings view. Users can switch |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the web component attributes, e.g. `&max-width=1600&min-aspect=4:3` |
 | `srcset-widths`, `srcset-fallback`, `srcset-sizes` | responsive export, as for the web component: `files` holds every variant; each result gets `variants` (file names) and `html` (bare file names, `sizes` as last set by the user) |
 | `origin` | your page's origin. Required to receive files; they're only ever posted to this exact origin. Without it, users download from inside the frame. |

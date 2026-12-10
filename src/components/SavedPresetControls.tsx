@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import type { Preset, Settings } from '../lib/presets';
-import { MAX_NAME_LENGTH, checkName, serializePresets } from '../lib/savedPresets';
+import { MAX_NAME_LENGTH, checkNewName, serializePresets } from '../lib/savedPresets';
 import { download } from '../lib/zip';
 import type { SavedPresets } from '../useSavedPresets';
 
@@ -27,7 +27,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const checked = checkName(name);
+    const checked = checkNewName(name);
     if ('error' in checked) return notify(checked.error);
     const taken = saved.presets.some((p) => p.label.toLowerCase() === checked.name.toLowerCase());
     if (taken && !window.confirm(`Replace the preset "${checked.name}"?`)) return;

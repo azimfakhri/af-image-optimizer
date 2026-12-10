@@ -78,6 +78,7 @@ test('export and import move presets to another browser', async ({ page, browser
 
   const other = await browser.newPage({ baseURL });
   await other.goto('/');
+  await other.getByRole('radio', { name: 'Advanced', exact: true }).click();
   await other.getByLabel('Presets file').setInputFiles(file(text));
   await expect(other.getByRole('status').filter({ hasText: 'Imported 1 preset.' })).toBeVisible();
   await other.getByRole('radio', { name: 'Blog', exact: true }).click();
