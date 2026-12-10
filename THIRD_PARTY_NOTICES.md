@@ -1,13 +1,14 @@
 # Third-party notices
 
-Image Optimizer's own code is MIT (see [LICENSE](LICENSE)). The site and the npm package bundle these components:
+Image Optimizer's own code is MIT (see [LICENSE](LICENSE)). The site and the npm package bundle these components. Their full licence texts are in [licenses/THIRD_PARTY_LICENSES.txt](licenses/THIRD_PARTY_LICENSES.txt), and libheif's in [licenses/libheif-LICENSE.txt](licenses/libheif-LICENSE.txt):
 
 | Component | Used for | License |
 |---|---|---|
 | [jSquash](https://github.com/jamsinclair/jSquash) (`@jsquash/jpeg`, `webp`, `avif`, `oxipng`, `resize`), wrapping MozJPEG, libwebp, libavif + libaom, oxipng and a Lanczos3 resizer | Encoding, resizing | Apache-2.0 (wrapped codecs: BSD-style / IJG / MIT) |
 | [libavif](https://github.com/AOMediaCodec/libavif) 1.0.1, with [libaom](https://aomedia.googlesource.com/aom/) 3.7.0 and libsharpyuv (from libwebp), compiled to WebAssembly in `@jsquash/avif` | AVIF encoding (separate chunk, loaded only when AVIF is chosen) | libavif: BSD-2-Clause. libaom: BSD-2-Clause plus the [Alliance for Open Media Patent License 1.0](https://aomedia.org/license/patent-license/) ([LICENSE](https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0/LICENSE), [PATENTS](https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0/PATENTS)). libsharpyuv: BSD-3-Clause |
 | [fflate](https://github.com/101arrowz/fflate) | ZIP | MIT |
-| [React](https://react.dev) | UI, web component | MIT |
+| [React](https://react.dev), including scheduler | UI, web component | MIT |
+| [wasm-feature-detect](https://github.com/GoogleChromeLabs/wasm-feature-detect) | Picking the right codec build | Apache-2.0 |
 | [libheif-js](https://github.com/catdad-experiments/libheif-js) 1.23.7: [libheif](https://github.com/strukturag/libheif) + [libde265](https://github.com/strukturag/libde265) compiled to WebAssembly | HEIC/HEIF decoding in browsers without native support | **LGPL-3.0** |
 
 ## libheif (LGPL-3.0)

@@ -166,8 +166,10 @@ import 'af-image-optimizer/element';
 
 **Without a build step (CDN):**
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/af-image-optimizer/dist-lib/element.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/af-image-optimizer@0.5.0/dist-lib/element.js" integrity="sha384-oesxq/fhwtl5HmOUEWsh1eCCRcz6LXvREqmw5nvyKiN1lpKY/8VIgVoolu2S1ksU" crossorigin="anonymous"></script>
 ```
+
+Always pin a version: an unpinned URL runs whatever is published next, on your site, with your users' images. `integrity` only covers this entry file, not the chunks and worker it loads. For full control, self-host the package.
 
 ```html
 <image-optimizer preset="og" theme="light"></image-optimizer>
@@ -222,7 +224,7 @@ Keep your existing form. Images picked in the file input are optimized **before*
 </form>
 
 <script type="module">
-  import { enhance } from 'https://cdn.jsdelivr.net/npm/af-image-optimizer/dist-lib/index.js';
+  import { enhance } from 'https://cdn.jsdelivr.net/npm/af-image-optimizer@0.5.0/dist-lib/index.js';
 
   enhance(document.getElementById('photos'), {
     preset: 'form',
@@ -301,6 +303,6 @@ npm run build:lib            # npm package → dist-lib/
 Codecs: [jSquash](https://github.com/jamsinclair/jSquash) (MozJPEG, libwebp, libavif, oxipng, Lanczos3 resize; Apache-2.0) and [libheif-js](https://github.com/catdad-experiments/libheif-js) (HEIC; LGPL-3.0). ZIP: [fflate](https://github.com/101arrowz/fflate) (MIT).
 
 ## License
-MIT for this project's code.
+MIT for this project's code. Third-party licence texts are in [`licenses/`](licenses/), summarised in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The HEIC decoder, libheif, is LGPL-3.0. It ships unmodified as its own file (`assets/libheif-bundle-*.mjs`), loaded only to decode HEIC where the browser can't. You can use the package in closed-source and commercial projects; just keep [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with it. Details and all bundled licences are in that file.

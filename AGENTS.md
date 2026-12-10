@@ -15,6 +15,7 @@ npx tsc -b                   # type-check
 npm run lint                 # oxlint
 npm run build                # tsc -b && vite build → dist/ (site: app, /embed, /examples/*)
 npm run build:lib            # npm package → dist-lib/ (vite.lib.config.ts + tsconfig.lib.json)
+node scripts/licenses.mjs    # licence allowlist and bundled licence texts (--write regenerates them)
 ./scripts/make-fixtures.sh   # macOS only: extra manual-testing fixtures in tests/fixtures/ (gitignored)
 ```
 Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for UI, worker or integration changes also `npm run test:e2e` (first time: `npx playwright install`).
@@ -53,7 +54,8 @@ src/
 tests/unit/                  Vitest tests for lib/ and core
 tests/e2e/                   Playwright tests; global-setup.ts generates synthetic fixtures into tests/e2e/.fixtures
 examples/                    integration demos (built into the site)
-scripts/                     fixture generation, check-libheif.mjs (build ships upstream libheif)
+scripts/                     fixture generation, check-libheif.mjs (build ships upstream libheif), licenses.mjs
+.github/workflows/           ci.yml; release.yml (a version tag on main publishes to npm with provenance and creates the GitHub Release)
 vercel.json                  static deploy + strict CSP (connect-src 'self'); /embed may be framed
 ```
 
@@ -74,6 +76,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Megapixel cap:** `probe()` only sees dimensions inside its header window, so the worker enforces `MAX_SOURCE_MP` again after decoding.
 - **Single-threaded WASM only** (no COOP/COEP headers needed). Parallelism comes from the worker pool.
 - **Licensing:** the project is MIT. Do not add GPL dependencies; libimagequant was rejected for this reason. The one LGPL exception is libheif (HEIC): it must stay an unmodified, separate file: emitted by `vite.libheif.ts` and loaded with a dynamic `import()` by URL (`src/workers/heic.ts`), never imported directly, because bundling re-minifies it and `?url` inlines it in library mode (`scripts/check-libheif.mjs` compares the build to upstream, in CI and before publishing), listed in THIRD_PARTY_NOTICES.md with its licence in `licenses/`. Update both when bumping libheif-js.
+- **Actions** are pinned to commit SHAs (Dependabot updates them). Keep the npm package's bundled licence texts current with `node scripts/licenses.mjs --write`.
 - **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
 - jSquash packages must stay in `optimizeDeps.exclude` in `vite.config.ts`, because they load `.wasm` via `import.meta.url`.
 - `store.ts` keeps one AbortController per item; results from superseded runs are dropped.
