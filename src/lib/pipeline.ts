@@ -141,7 +141,10 @@ export class Pool {
     worker.onmessage = (e: MessageEvent<JobResponse | WorkerReady>) => {
       slot.started = true;
       const data = e.data;
-      if ('ready' in data) return;
+      if ('ready' in data) {
+        this.pump();
+        return;
+      }
       const r = this.running.get(data.id);
       slot.jobId = null;
       if (!data.ok && data.fatal) this.retire(slot);
@@ -170,6 +173,8 @@ export class Pool {
       const next = this.queue[0];
       if (this.running.size > 0 && this.inFlightCost() + next.cost > this.budget) return;
       let slot = this.slots.find((s) => s.jobId === null);
+      // One start at a time: WebKit lets workers started together skip the service worker, which breaks offline use.
+      if (!slot && this.slots.some((s) => !s.started)) return;
       if (!slot && this.slots.length < this.size) {
         slot = { worker: null as unknown as Worker, jobId: null, started: false };
         slot.worker = this.wire(this.factory(), slot);

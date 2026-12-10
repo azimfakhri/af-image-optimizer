@@ -16,6 +16,7 @@ npm run lint                 # oxlint
 npm run build                # tsc -b && vite build → dist/ (site: app, /embed, /examples/*)
 npm run build:lib            # npm package → dist-lib/ (vite.lib.config.ts + tsconfig.lib.json)
 node scripts/licenses.mjs    # licence allowlist and bundled licence texts (--write regenerates them)
+node scripts/make-icons.mjs  # regenerates the favicon, app icons and docs/logo.jpeg from docs/logo-source.jpeg
 ./scripts/make-fixtures.sh   # macOS only: extra manual-testing fixtures in tests/fixtures/ (gitignored)
 ```
 Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for UI, worker or integration changes also `npm run test:e2e` (first time: `npx playwright install`).
@@ -30,6 +31,7 @@ src/
     enhance.ts               enhance(input): optimise files in an existing <input type=file> before the page sees them
     element.tsx              <image-optimizer> web component (React App in a shadow root, emits `optimized`)
     embed-main.tsx           iframe page (/embed): postMessage results to ?origin=
+  pwa.ts                     service worker registration, install prompt (site only)
   App.tsx, main.tsx          UI shell (App props: initialPreset, embedded, onUse)
   store.ts                   useOptimizer(): items, settings, per-file overrides, retry/cancel; built on core
   components/                DropZone, PresetBar, SettingsPanel, FileRow, CompareModal, ThemeToggle
@@ -37,6 +39,7 @@ src/
   workers/protocol.ts        worker message types, MIME/extension maps
   workers/heic.ts            lazy libheif decoder for browsers without native HEIC (LGPL, separate chunk)
   workers/avif.ts            lazy single-threaded libavif encoder (separate chunk)
+  workers/service-worker.js  template for /sw.js; vite.pwa.ts fills in the version and file list (site only)
   lib/
     detectFormat.ts          magic-byte sniffing (JPEG/PNG/WebP/AVIF/HEIC; rejects GIF and animated WebP, PNG, AVIF)
     presets.ts               preset definitions; Settings type
@@ -48,6 +51,8 @@ src/
     pipeline.ts              worker pool: concurrency + megapixel budget, cancellation, CDN-safe worker start
     dimensions.ts            header dimensions (JPEG/PNG/WebP, HEIC/AVIF ispe) for the memory budget
     folderOutput.ts          Save to folder (showDirectoryPicker, Chromium)
+    precache.ts              which build files the service worker keeps offline
+    install.ts               per-browser install steps
     srcset.ts                responsive widths, parseWidths, <img srcset>/<picture> HTML
     naming.ts                output names; reserveName keeps same-stem files distinct so ZIP names match the srcset HTML
     folderInput.ts, zip.ts, format.ts
@@ -75,6 +80,10 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Worker pool:** a replacement worker starts only when a job needs one, never on failure (an unloadable worker would respawn forever). A WASM trap or out-of-memory error marks the failure `fatal`, so the pool drops that worker: its cached WASM modules can't be trusted.
 - **Megapixel cap:** `probe()` only sees dimensions inside its header window, so the worker enforces `MAX_SOURCE_MP` again after decoding.
 - **Single-threaded WASM only** (no COOP/COEP headers needed). Parallelism comes from the worker pool.
+- **Service worker:** site only, registered from `main.tsx`, never by embeds or the npm package. It handles same-origin GETs of `/` and app files only; `/embed` and `/examples` go to the network, because cached HTML would keep the wrong CSP. `/` is network first with a 3 s fallback, hashed files are cache first. No `skipWaiting`: a new version waits for old pages to close, since they may still need their files. Installs are all-or-nothing, so a failed download keeps the working version. AVIF and libheif are skipped with Save-Data, then cached on first use and carried across updates. The version hashes the output, `vercel.json` and the template, so a headers-only change still replaces the cached `/`. A failed codec download is `fatal`, because jSquash keeps the failed load in that worker. The file list is generated from the build output on disk, so new chunks are included automatically.
+- **Worker starts are sequential** (`Pool.pump`): in WebKit, workers started together skipped the service worker and failed offline. Tested in Playwright's WebKit; the cause is inferred.
+- **`persist()`** is called only in installed apps, because Firefox shows a permission prompt for it.
+- **Offline e2e:** drop the connection on the server (`network.up` in `tests/e2e/pwa.spec.ts`). `context.setOffline()` doesn't reach service worker fetches in Firefox. Other specs block service workers (`playwright.config.ts`).
 - **Licensing:** the project is MIT. Do not add GPL dependencies; libimagequant was rejected for this reason. The one LGPL exception is libheif (HEIC): it must stay an unmodified, separate file: emitted by `vite.libheif.ts` and loaded with a dynamic `import()` by URL (`src/workers/heic.ts`), never imported directly, because bundling re-minifies it and `?url` inlines it in library mode (`scripts/check-libheif.mjs` compares the build to upstream, in CI and before publishing), listed in THIRD_PARTY_NOTICES.md with its licence in `licenses/`. Update both when bumping libheif-js.
 - **Actions** are pinned to commit SHAs (Dependabot updates them). Keep the npm package's bundled licence texts current with `node scripts/licenses.mjs --write`.
 - **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
@@ -93,7 +102,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.
-Skipped for now: SEO landing pages. Published to npm (0.5.1). HEIC input done. AVIF output done. Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). Phase 2: crop/focal point, LQIP export, saved presets, PWA.
+Skipped for now: SEO landing pages. Published to npm (0.5.1). HEIC input done. AVIF output done. Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). PWA done. Phase 2: crop/focal point, LQIP export, saved presets.
 
 ### Ideas (not scheduled)
 - Colour management: verify Display P3 / Adobe RGB sources convert to sRGB correctly (canvas drops ICC); add an e2e fixture.

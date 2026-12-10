@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.jpeg" alt="af-image-optimizer logo" width="320">
+</p>
+
 # Image Optimizer
 
 **Compress images 90%+ in the browser. Nothing is uploaded. Drop it into any app.**
@@ -50,14 +54,27 @@ All the work happens on the **user's device**, inside their browser:
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
 5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match; JPEG, PNG and WebP, not AVIF). Only image data and colour information stay: EXIF, XMP, C2PA, embedded previews and anything after the end of the image are dropped.
 
-The server's only job is to serve static files: about 1.5 MB of JS and WASM uncompressed, cached afterwards. Codecs download when first needed, so a WebP-only session fetches about 250 KB over the network, and AVIF (3.4 MB) and the HEIC decoder (2 MB) load only if used. Hosting costs stay the same no matter how many images people process.
-
-It isn't fully offline yet ([#3](https://github.com/azimfakhri/af-image-optimizer/issues/3)): if the connection drops, an open page keeps working only with codecs it has already downloaded.
+The server's only job is to serve static files: about 2.4 MB compressed (7 MB unpacked), most of it AVIF and the HEIC decoder. A service worker downloads them in the background on the first visit, and the page shows "Works offline" when it's done. With the browser's Save-Data setting on, AVIF and HEIC are skipped and fetched on first use. Hosting costs stay the same no matter how many images people process.
 
 | Resource | Used for |
 |---|---|
 | User's CPU / memory | All decoding, resizing, encoding (up to 4 workers; fewer and a smaller memory budget on phones) |
 | Hosting (e.g. Vercel) | Static HTML/JS/WASM files only. No functions, no storage, no image bandwidth |
+
+## Install it as an app
+Works without internet after one visit, and opens from your Home Screen or desktop like any other app. Click **Install app** on [the site](https://af-image-optimizer.vercel.app), or:
+
+| Device | Steps |
+|---|---|
+| iPhone or iPad | Tap Share (the square with an arrow), then **Add to Home Screen**, then **Add** |
+| Android | Tap the menu (three dots), then **Install app** or **Add to Home screen** |
+| Chrome or Edge on a computer | Open the menu (three dots), then **Install Image Optimizer**. It may be under **Save and share** or **Apps** |
+| Safari on a Mac | **File**, then **Add to Dock** |
+| Firefox on a computer | Can't install apps, but the page still works offline. Bookmark it |
+
+Updates arrive by themselves the next time you open it online. Browsers can clear stored files when the device runs short of space, and Safari may also clear them if the site goes unused, which installing makes less likely. If that happens, it downloads again next time you're online.
+
+The embed, web component and npm package don't use any of this.
 
 ## Features
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
@@ -284,18 +301,18 @@ It's a static site, so any static host works. The public instance runs at https:
 - A strict Content-Security-Policy with `connect-src 'self'`, so the browser itself blocks the app's own pages from sending data to other origins. In an embed or web component, clicking Use hands the files to the embedding site, which decides what happens next (the Use button and privacy note say so).
 - `frame-ancestors 'self'` everywhere except `/embed`, which may be framed by any site.
 - Long-term caching for hashed `/assets/*`.
+- `no-cache` for `/sw.js` and the manifest, so updates reach installed apps.
 
 Netlify, Cloudflare Pages and GitHub Pages also work: build with `npm run build` and serve `dist/`.
 
 ## Verify the privacy claim
 1. Open DevTools → Network and process some images. The only requests are the app's own JS/WASM files; image data stays in `blob:` URLs.
-2. Or process one image, switch off your network, and process another in the same format. It still works. A reload, or a format whose codec hasn't downloaded yet, fails until you're back online ([#3](https://github.com/azimfakhri/af-image-optimizer/issues/3)).
+2. Or wait for "Works offline", switch off your network, and keep using it.
 
 ## Roadmap
 Everything below keeps the same rule: image data never leaves your device. Suggestions and votes are welcome in [issues](https://github.com/azimfakhri/af-image-optimizer/issues).
 
 **Next**
-- Installable app (PWA) that works offline ([#3](https://github.com/azimfakhri/af-image-optimizer/issues/3))
 - Faster responsive export: decode and crop each image once for all widths ([#10](https://github.com/azimfakhri/af-image-optimizer/issues/10))
 - Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/af-image-optimizer/issues/23))
 - Blurred placeholders (LQIP) in the generated `<img srcset>` / `<picture>` HTML ([#24](https://github.com/azimfakhri/af-image-optimizer/issues/24))

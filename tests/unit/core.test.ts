@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createOptimizer, resolveSettings } from '../../src/core';
 import { readDimensions, readOrientation } from '../../src/lib/dimensions';
 import { Pool } from '../../src/lib/pipeline';
-import { OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type JobRequest } from '../../src/workers/protocol';
+import { CODEC_LOAD_FAILED, OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type JobRequest } from '../../src/workers/protocol';
 
 describe('readDimensions', () => {
   it('reads JPEG SOF after APP segments', () => {
@@ -118,14 +118,37 @@ const job = (id: string) => ({ id, file: new Blob(), inputFormat: 'jpeg', settin
 const busy = () => FakeWorker.all.filter((w) => w.job && !w.terminated).map((w) => w.job!.id);
 
 describe('Pool', () => {
+  it('starts one worker at a time', () => {
+    FakeWorker.all = [];
+    const pool = new Pool({ concurrency: 3, budgetMP: 500, workerFactory: () => new FakeWorker() as unknown as Worker });
+    for (const id of ['a', 'b', 'c']) void pool.run(job(id), 1);
+    expect(busy()).toEqual(['a']);
+    FakeWorker.all[0].ready();
+    expect(busy()).toEqual(['a', 'b']);
+    FakeWorker.all[1].ready();
+    expect(busy()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('moves on when a starting worker fails to load', async () => {
+    FakeWorker.all = [];
+    const pool = new Pool({ concurrency: 2, budgetMP: 500, workerFactory: () => new FakeWorker() as unknown as Worker });
+    const first = pool.run(job('a'), 1);
+    void pool.run(job('b'), 1);
+    FakeWorker.all[0].crash();
+    expect(await first).toMatchObject({ ok: false, error: WORKER_START_FAILED });
+    expect(busy()).toEqual(['b']);
+  });
+
   it('respects concurrency and the megapixel budget', async () => {
     FakeWorker.all = [];
     const pool = new Pool({ concurrency: 3, budgetMP: 50, workerFactory: () => new FakeWorker() as unknown as Worker });
     const done: string[] = [];
     for (const [id, mp] of [['a', 24], ['b', 24], ['c', 24], ['d', 1]] as const) pool.run(job(id), mp).then(() => done.push(id));
+    FakeWorker.all[0].ready();
     expect(busy()).toEqual(['a', 'b']); // c would exceed 50 MP; d waits behind it (FIFO)
     FakeWorker.all.find((w) => w.job?.id === 'a')!.finish();
     await Promise.resolve();
+    FakeWorker.all[1].ready();
     expect(busy().sort()).toEqual(['b', 'c', 'd']);
   });
   it('runs an over-budget job alone', () => {
@@ -208,6 +231,19 @@ describe('Pool', () => {
 });
 
 describe('workerFailure', () => {
+  it.each([
+    'Failed to fetch',
+    'Failed to fetch dynamically imported module: https://x/assets/avif.js',
+    'error loading dynamically imported module: https://x/assets/avif.js',
+    'Importing a module script failed.',
+    'NetworkError when attempting to fetch resource.',
+    'Load failed',
+  ])('reports a codec that could not download: %s', (msg) => {
+    expect(workerFailure(new TypeError(msg))).toEqual({ error: CODEC_LOAD_FAILED, fatal: true });
+  });
+  it('does not treat a failed WASM download as a crash', () => {
+    expect(workerFailure(new WebAssembly.RuntimeError('Aborted(both async and sync fetching of the wasm failed)'))).toEqual({ error: CODEC_LOAD_FAILED, fatal: true });
+  });
   it('marks WASM traps and out-of-memory errors as fatal', () => {
     expect(workerFailure(new WebAssembly.RuntimeError('unreachable'))).toMatchObject({ fatal: true, error: expect.stringMatching(/out of memory/) });
     expect(workerFailure(new RangeError('Out of memory at ImageData creation'))).toEqual({ error: OUT_OF_MEMORY, fatal: true });
