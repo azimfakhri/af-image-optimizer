@@ -39,7 +39,10 @@ export interface OptimizedEventDetail {
     quality?: number;
     /** With `srcset-widths`: every width (then the JPEG fallback), `file` among them. */
     variants?: File[];
-    /** With `srcset-widths`: `<img srcset>` / `<picture>` HTML using `srcset-sizes` (default 100vw). */
+    /**
+     * With `srcset-widths`: `<img srcset>` / `<picture>` HTML with the `sizes` the user set (initially `srcset-sizes`,
+     * default 100vw). URLs are the bare file names of `variants`.
+     */
     html?: string;
   }[];
 }
@@ -57,7 +60,7 @@ export interface OptimizedEventDetail {
  * for a `<picture>`), `srcset-sizes` (the HTML's `sizes`, default 100vw).
  */
 export class ImageOptimizerElement extends HTMLElement {
-  static observedAttributes = ['preset', 'theme', ...SETTING_PARAMS];
+  static observedAttributes = ['preset', 'theme', 'srcset-sizes', ...SETTING_PARAMS];
   private root: Root | null = null;
   private mount: HTMLDivElement | null = null;
 
@@ -107,13 +110,18 @@ export class ImageOptimizerElement extends HTMLElement {
     for (const e of errors) console.warn(`<image-optimizer> ignored ${e}`);
     this.root.render(
       <StrictMode>
-        <App initialPreset={this.getAttribute('preset') ?? undefined} settings={settings} embedded onUse={(items) => this.emit(items)} />
+        <App
+          initialPreset={this.getAttribute('preset') ?? undefined}
+          settings={settings}
+          initialSizes={this.getAttribute('srcset-sizes') ?? undefined}
+          embedded
+          onUse={(items, sizes) => this.emit(items, sizes)}
+        />
       </StrictMode>,
     );
   }
 
-  private emit(items: Item[]) {
-    const sizes = this.getAttribute('srcset-sizes') ?? undefined;
+  private emit(items: Item[], sizes: string) {
     const results = items.map((it) => ({
       original: it.file,
       file: it.result!.blob,
@@ -122,7 +130,7 @@ export class ImageOptimizerElement extends HTMLElement {
       height: it.result!.height,
       format: it.result!.format,
       quality: it.result!.quality,
-      ...(it.result!.variants && { variants: it.result!.variants, html: it.result!.html!(sizes) }),
+      ...(it.result!.variants && { variants: it.result!.variants, html: it.result!.html!(sizes, true) }),
     }));
     this.dispatchEvent(
       new CustomEvent<OptimizedEventDetail>('optimized', {

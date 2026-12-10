@@ -1,3 +1,4 @@
+import { copyFileSync, mkdirSync } from 'node:fs';
 import { expect, fixture, test } from './helpers.ts';
 
 test('enhance(): the form only ever sees the optimized file', async ({ page }) => {
@@ -86,4 +87,24 @@ test('iframe embed srcset parameters post every variant and the HTML', async ({ 
   const log = page.locator('#log');
   for (const n of ['landscape-600w.webp', 'landscape-1600w.webp', 'landscape-600w.jpg', 'landscape-1600w.jpg']) await expect(log).toContainText(n);
   await expect(log).toContainText('<picture>');
+});
+
+test('enhance(): an empty srcset parameter leaves srcset off', async ({ page }) => {
+  await page.goto('/examples/enhance.html?srcset=');
+  await page.locator('#photos').setInputFiles(fixture('landscape.jpg'));
+  await expect(page.locator('#status')).toHaveText('Ready');
+  await expect(page.locator('#log')).toContainText(/^landscape\.jpg\s/);
+});
+
+test('web component HTML uses the sizes typed in the UI and the bare file names', async ({ page, browserName }, info) => {
+  test.skip(browserName !== 'chromium', 'directory upload via setInputFiles');
+  const dir = info.outputPath('trip');
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(fixture('landscape.jpg'), `${dir}/landscape.jpg`);
+  await page.goto('/examples/web-component.html');
+  await page.locator('image-optimizer').evaluate((el) => el.setAttribute('srcset-widths', '600'));
+  await page.getByLabel('Sizes attribute').fill('50vw');
+  await page.locator('image-optimizer input[webkitdirectory]').setInputFiles(dir);
+  await page.getByRole('button', { name: 'Use 1 image' }).click();
+  await expect(page.locator('#log')).toContainText('srcset="landscape-600w.jpg 600w, landscape-1200w.jpg 1200w" sizes="50vw"');
 });

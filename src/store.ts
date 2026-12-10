@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { createOptimizer, OptimizeError, probe, type Optimizer, type Probe } from './core';
 import type { InputFormat } from './lib/detectFormat';
 import { isAcceptedImage, type Picked } from './lib/folderInput';
-import { reserveName } from './lib/naming';
+import { baseName, reserveName } from './lib/naming';
 import { DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
 
 export const MAX_FILES = 500;
@@ -24,8 +24,11 @@ export interface Result {
   ms: number;
   /** Srcset mode: every exported file (all widths, then the JPEG fallback), `blob` among them. */
   variants?: File[];
-  /** Srcset mode: `<img srcset>` / `<picture>` HTML, paths relative to the picked root. */
-  html?: (sizes?: string) => string;
+  /**
+   * Srcset mode: `<img srcset>` / `<picture>` HTML. Paths are relative to the picked root, or bare file names with
+   * `flat` (for embedders, which receive the files without their folders).
+   */
+  html?: (sizes?: string, flat?: boolean) => string;
 }
 
 /** Every file a result exports (all variants in srcset mode), with paths relative to the picked root. */
@@ -90,6 +93,13 @@ type Runnable = Pick<Item, 'id' | 'file' | 'relativePath' | 'outName' | 'probe' 
 
 let seq = 0;
 
+/** Settings no preset sets (responsive export); editing them keeps the current preset selected. */
+const NOT_IN_PRESETS = new Set(['srcset', 'srcsetFallback']);
+
+/** The `reserveName` key an item holds. */
+const nameKey = (it: Pick<Item, 'relativePath' | 'outName'>) =>
+  (it.relativePath.slice(0, it.relativePath.lastIndexOf('/') + 1) + baseName(it.outName)).toLowerCase();
+
 /**
  * @param fixed Settings an embedder pins (web component attributes, iframe URL parameters). They're applied on top of
  *   the initial preset and every preset the user picks later.
@@ -102,6 +112,11 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const [notice, setNotice] = useState<string | null>(null);
 
   const optimizer = useRef<Optimizer | null>(null);
+  /**
+   * Output names in use (`reserveName` keys). Kept in a ref that's updated synchronously: itemsRef only catches up
+   * after a render, so two quick adds would otherwise hand out the same name.
+   */
+  const reserved = useRef(new Set<string>());
   const settingsRef = useRef(settings);
   const itemsRef = useRef(items);
   useEffect(() => {
@@ -142,7 +157,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         ms: r.ms,
         ...(set && {
           variants: [...set.variants, ...(set.fallback ?? [])].map((v) => v.file),
-          html: (sizes?: string) => set.html({ sizes, base }),
+          html: (sizes?: string, flat?: boolean) => set.html({ sizes, base: flat ? '' : base }),
         }),
       };
       dispatch({ type: 'patch', id: it.id, patch: { status: 'done', result } });
@@ -162,15 +177,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
       }
       let skipped = 0;
       const fresh: Item[] = [];
-      const taken = new Set<string>();
-      for (const i of itemsRef.current) reserveName(i.relativePath.slice(0, i.relativePath.lastIndexOf('/') + 1) + i.outName, taken);
       for (const p of picked) {
         // Quietly skip non-images found while walking folders (.DS_Store, .txt…).
         if (p.relativePath.includes('/') && !isAcceptedImage(p.file) && !p.file.type.startsWith('image/')) {
           skipped++;
           continue;
         }
-        const outName = reserveName(p.relativePath, taken);
+        const outName = reserveName(p.relativePath, reserved.current);
         fresh.push({ id: `f${++seq}`, file: p.file, relativePath: p.relativePath, outName, status: 'detecting' });
       }
       if (skipped) setNotice(`${skipped} non-image file${skipped > 1 ? 's' : ''} skipped.`);
@@ -215,7 +228,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
 
   /** Editing any field turns the selection into Custom, keeping the edited values. */
   const updateSettings = useCallback((patch: Partial<Settings>) => {
-    setPresetId('custom');
+    if (Object.keys(patch).some((k) => !NOT_IN_PRESETS.has(k))) setPresetId('custom');
     setSettingsState((s) => mergeSettings(s, patch));
   }, []);
 
@@ -248,6 +261,8 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   }, []);
 
   const remove = useCallback((id: string) => {
+    const it = itemsRef.current.find((x) => x.id === id);
+    if (it) reserved.current.delete(nameKey(it));
     runs.current.get(id)?.abort();
     runs.current.delete(id);
     dispatch({ type: 'remove', id });
@@ -256,6 +271,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const clear = useCallback(() => {
     for (const c of runs.current.values()) c.abort();
     runs.current.clear();
+    reserved.current.clear();
     dispatch({ type: 'clear' });
     setNotice(null);
   }, []);

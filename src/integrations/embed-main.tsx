@@ -22,8 +22,6 @@ if (theme === 'light' || theme === 'dark') document.documentElement.dataset.them
 const { settings, errors } = settingsFromParams((n) => params.get(n));
 for (const e of errors) console.warn(`image optimizer embed: ignored ${e}`);
 
-const sizes = params.get('srcset-sizes') ?? undefined;
-
 const canPost = window.parent !== window && !!origin && /^https?:\/\/[^/]+$/.test(origin);
 
 createRoot(document.getElementById('root')!).render(
@@ -31,10 +29,11 @@ createRoot(document.getElementById('root')!).render(
     <App
       initialPreset={params.get('preset') ?? undefined}
       settings={settings}
+      initialSizes={params.get('srcset-sizes') ?? undefined}
       embedded
       onUse={
         canPost
-          ? (items) =>
+          ? (items, sizes) =>
               window.parent.postMessage(
                 {
                   type: 'af-image-optimizer:files',
@@ -48,7 +47,7 @@ createRoot(document.getElementById('root')!).render(
                     width: it.result!.width,
                     height: it.result!.height,
                     format: it.result!.format,
-                    ...(it.result!.variants && { variants: it.result!.variants.map((f) => f.name), html: it.result!.html!(sizes) }),
+                    ...(it.result!.variants && { variants: it.result!.variants.map((f) => f.name), html: it.result!.html!(sizes, true) }),
                   })),
                 },
                 origin!,

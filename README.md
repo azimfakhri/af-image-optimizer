@@ -187,7 +187,7 @@ import 'af-image-optimizer/element';
 | `theme` | `light`, `dark`, or omit to follow the OS |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the library options (kebab-case). Stay fixed when the user switches preset. Invalid values are ignored with a console warning |
 | `srcset-widths`, `srcset-fallback` | responsive export, e.g. `srcset-widths="600,1200" srcset-fallback="true"`. `detail.files` then holds every variant; each result gets `variants` (File[]) and `html` |
-| `srcset-sizes` | the `sizes` attribute in `html` (default `100vw`) |
+| `srcset-sizes` | initial `sizes` for `html` (default `100vw`); the user can change it in the panel. `html` uses bare file names, matching `files` |
 
 ```html
 <!-- Up to 1600 px wide; portraits and squares cropped to 4:3 keeping the top -->
@@ -265,7 +265,7 @@ For sites where you can only paste HTML. Use the hosted version, or your own dep
 | `preset` | initial preset |
 | `theme` | `light` or `dark` |
 | `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the web component attributes, e.g. `&max-width=1600&min-aspect=4:3` |
-| `srcset-widths`, `srcset-fallback`, `srcset-sizes` | responsive export, as for the web component: `files` holds every variant; each result gets `variants` (file names) and `html` |
+| `srcset-widths`, `srcset-fallback`, `srcset-sizes` | responsive export, as for the web component: `files` holds every variant; each result gets `variants` (file names) and `html` (bare file names, `sizes` as last set by the user) |
 | `origin` | your page's origin. Required to receive files; they're only ever posted to this exact origin. Without it, users download from inside the frame. |
 
 Live examples: [web component](https://af-image-optimizer.vercel.app/examples/web-component) · [input enhancer](https://af-image-optimizer.vercel.app/examples/enhance) · [iframe embed](https://af-image-optimizer.vercel.app/examples/iframe).

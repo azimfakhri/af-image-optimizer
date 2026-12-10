@@ -18,8 +18,13 @@ export interface AppProps {
   settings?: Partial<Settings>;
   /** Hide chrome that doesn't belong in an embed (theme toggle). */
   embedded?: boolean;
-  /** Called with finished results when the user clicks "Use these images" (embed / web component). */
-  onUse?: (items: Item[]) => void;
+  /** Initial `sizes` for the srcset HTML (`srcset-sizes` attribute / URL parameter). Default `100vw`. */
+  initialSizes?: string;
+  /**
+   * Called with finished results when the user clicks "Use these images" (embed / web component), and the `sizes`
+   * the user settled on for the srcset HTML.
+   */
+  onUse?: (items: Item[], sizes: string) => void;
 }
 
 const wideScreen = typeof matchMedia === 'undefined' || matchMedia('(min-width: 640px)').matches;
@@ -35,12 +40,12 @@ function summarize(s: Settings): string {
   return `${size}${crop} · ${fmt} · ${q}${s.srcset ? ` · srcset ${s.srcset.join('/')}${s.srcsetFallback ? ' + JPEG' : ''}` : ''}`;
 }
 
-export default function App({ initialPreset, settings, embedded, onUse }: AppProps) {
+export default function App({ initialPreset, settings, initialSizes, embedded, onUse }: AppProps) {
   const o = useOptimizer(initialPreset, settings);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
   /** `sizes` for the srcset HTML snippet; UI-only, so editing it doesn't re-encode. */
-  const [sizes, setSizes] = useState('100vw');
+  const [sizes, setSizes] = useState(initialSizes ?? '100vw');
 
   const done = useMemo(() => o.items.filter((i) => i.status === 'done' && i.result), [o.items]);
   const working = o.items.some((i) => i.status === 'detecting' || i.status === 'queued' || i.status === 'processing');
@@ -106,7 +111,7 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
         <>
           <ul className="space-y-2" aria-label="Files">
             {o.items.map((it) => (
-              <FileRow key={it.id} item={it} sizes={sizes} onRemove={o.remove} onCompare={setComparing} onRetry={o.retry} />
+              <FileRow key={it.id} item={it} sizes={sizes} onRemove={o.remove} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} />
             ))}
           </ul>
           <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur">
@@ -132,7 +137,7 @@ export default function App({ initialPreset, settings, embedded, onUse }: AppPro
                 </button>
               )}
               {onUse ? (
-                <button type="button" className="btn-primary" disabled={!done.length || working} onClick={() => onUse(done)}>
+                <button type="button" className="btn-primary" disabled={!done.length || working} onClick={() => onUse(done, sizes)}>
                   Use {done.length} image{done.length === 1 ? '' : 's'}
                 </button>
               ) : (

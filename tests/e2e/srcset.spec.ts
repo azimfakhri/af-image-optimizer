@@ -149,3 +149,42 @@ test('target mode keeps every width under the size; preset switch keeps srcset o
   expect(Object.keys(files).sort()).toEqual(['landscape-1200w.jpg', 'landscape-600w.jpg']);
   for (const f of Object.values(files)) expect(f.length).toBeLessThanOrEqual(100 * 1024);
 });
+
+test('two drops before a re-render still get distinct names', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', "WebKit can't read entries of a synthetic DataTransfer");
+  await enable(page);
+  await setWidths(page, '600');
+  const bytes = [...(await readFile(fixture('landscape.jpg')))];
+  // Drops resolve their files asynchronously, so both reach addFiles before React re-renders.
+  await page.getByText('Drop images or folders here').evaluate((el, b) => {
+    const zone = el.parentElement!;
+    for (const name of ['landscape.jpg', 'landscape.jfif']) {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array(b)], name, { type: 'image/jpeg' }));
+      zone.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }
+  }, bytes);
+  await output(page, 'landscape.jpg');
+  await output(page, 'landscape.jfif');
+  await expect(row(page, 'landscape.jfif')).toContainText('landscape-2-1600w.webp');
+});
+
+test('a failed copy says so', async ({ page }) => {
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'));
+  });
+  await enable(page);
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const r = row(page, 'landscape.jpg');
+  await r.getByText('HTML', { exact: true }).click();
+  await r.getByRole('button', { name: 'Copy HTML' }).click();
+  await expect(r).toContainText("Couldn't copy; select the text above instead.");
+});
+
+test('turning srcset on keeps the selected preset', async ({ page }) => {
+  await selectPreset(page, 'WhatsApp / Facebook');
+  await enable(page);
+  await setWidths(page, '600');
+  await expect(page.getByRole('radio', { name: 'WhatsApp / Facebook', exact: true })).toHaveAttribute('aria-checked', 'true');
+});

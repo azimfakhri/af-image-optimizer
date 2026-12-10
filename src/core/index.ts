@@ -11,7 +11,7 @@ import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
 import { getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
-import { SRCSET_WIDTHS, srcsetHtml, variantWidths, type SnippetOptions } from '../lib/srcset';
+import { MAX_SRCSET_WIDTH, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, srcsetHtml, variantWidths, type SnippetOptions } from '../lib/srcset';
 import { EXT, MIME } from '../workers/protocol';
 
 export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS };
@@ -104,6 +104,8 @@ export function resolveSettings(opts: OptimizeOptions = {}): Settings {
   const s: Settings = mergeSettings(getPreset(preset ?? 'content').settings, defined);
   if (s.minAspect && s.maxAspect && s.minAspect > s.maxAspect)
     throw new TypeError(`minAspect (${s.minAspect}) is larger than maxAspect (${s.maxAspect}).`);
+  if (s.srcset && (!s.srcset.length || s.srcset.some((w) => !Number.isInteger(w) || w < MIN_SRCSET_WIDTH || w > MAX_SRCSET_WIDTH)))
+    throw new TypeError(`srcset needs whole-number widths ${MIN_SRCSET_WIDTH}–${MAX_SRCSET_WIDTH}, got [${s.srcset.join(', ')}].`);
   return s;
 }
 
@@ -216,12 +218,16 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
 
       const full = await api.optimize(file, s, c);
       const jpeg = mergeSettings(s, { format: 'jpeg' });
-      const [variants, fbTop] = await Promise.all([
+      // The fallback's widths start as soon as its full-size encode is done, alongside the main widths.
+      const [variants, fallback] = await Promise.all([
         set(full, s),
-        s.srcsetFallback && full.format !== 'jpeg' ? api.optimize(file, { ...jpeg, maxWidth: full.width, maxHeight: full.height }, c) : undefined,
+        s.srcsetFallback && full.format !== 'jpeg'
+          ? api.optimize(file, { ...jpeg, maxWidth: full.width, maxHeight: full.height }, c).then(
+              // A transparent image asked for as JPEG comes back as PNG/WebP: only a different format is a fallback.
+              (top) => (top.format !== full.format ? set(top, jpeg) : undefined),
+            )
+          : undefined,
       ]);
-      // A transparent image asked for as JPEG comes back as PNG/WebP: only a different format is a fallback.
-      const fallback = fbTop && fbTop.format !== full.format ? await set(fbTop, jpeg) : undefined;
       const source = (rs: OptimizeResult[]) => ({ mime: MIME[rs[0].format], candidates: rs.map((r) => ({ name: r.file.name, width: r.width, height: r.height })) });
       const sources = fallback ? [source(variants), source(fallback)] : [source(variants)];
       return { variants, fallback, html: (o) => srcsetHtml(sources, o) };

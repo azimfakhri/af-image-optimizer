@@ -11,11 +11,17 @@ interface Props {
   onRemove: (id: string) => void;
   onCompare: (id: string) => void;
   onRetry: (id: string) => void;
+  /** Reports a failed download. */
+  onNotice: (message: string) => void;
 }
 
 /** Srcset mode: the HTML snippet with a copy button. */
 function SrcsetHtml({ name, html }: { name: string; html: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const flash = (state: 'copied' | 'failed') => {
+    setCopy(state);
+    setTimeout(() => setCopy('idle'), 2000);
+  };
   return (
     <details className="mt-1 text-xs">
       <summary className="cursor-pointer text-muted">HTML</summary>
@@ -23,10 +29,12 @@ function SrcsetHtml({ name, html }: { name: string; html: string }) {
       <button
         type="button"
         className="btn mt-1"
-        onClick={() => navigator.clipboard.writeText(html).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
+        // The clipboard can be unavailable (insecure context, or a cross-origin frame without clipboard-write).
+        onClick={() => (navigator.clipboard?.writeText(html) ?? Promise.reject()).then(() => flash('copied'), () => flash('failed'))}
       >
-        {copied ? 'Copied' : 'Copy HTML'}
+        {copy === 'copied' ? 'Copied' : 'Copy HTML'}
       </button>
+      {copy === 'failed' && <span className="ml-2 text-danger">Couldn't copy; select the text above instead.</span>}
     </details>
   );
 }
@@ -37,7 +45,7 @@ async function save(r: Result) {
   download(await buildZip(resultFiles(r)), `${baseName(r.blob.name).replace(/-\d+w$/, '')}-srcset.zip`);
 }
 
-export const FileRow = memo(function FileRow({ item, sizes, onRemove, onCompare, onRetry }: Props) {
+export const FileRow = memo(function FileRow({ item, sizes, onRemove, onCompare, onRetry, onNotice }: Props) {
   const r = item.result;
   const busy = item.status === 'detecting' || item.status === 'queued' || item.status === 'processing';
   const done = item.status === 'done' && r;
@@ -90,7 +98,7 @@ export const FileRow = memo(function FileRow({ item, sizes, onRemove, onCompare,
             <button type="button" className="btn" onClick={() => onCompare(item.id)} aria-label={`Compare ${item.relativePath}`}>
               Compare
             </button>
-            <button type="button" className="btn" onClick={() => void save(r)} aria-label={`Download ${r.path}`}>
+            <button type="button" className="btn" onClick={() => save(r).catch((e: unknown) => onNotice(`Couldn't download: ${e instanceof Error ? e.message : String(e)}`))} aria-label={`Download ${r.path}`}>
               Download
             </button>
           </>
