@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
+import type { Page } from '@playwright/test';
 import { addFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, near, output, row, selectPreset, test } from './helpers.ts';
 
 const sizeOf = (name: string) => statSync(fixture(name)).size;
@@ -195,6 +196,81 @@ test('keeps an already-optimal WebP original, metadata stripped', async ({ page 
   expect(isWebp(o)).toBe(true);
   expect(o.size).toBeLessThanOrEqual(sizeOf('already-small.webp'));
   await expect(row(page, 'already-small.webp')).toContainText('Already optimal; original kept');
+});
+
+/** A PNG or JPEG drawn in the page: `colors` values per channel of noise, `alpha` < 255 for transparency. */
+async function drawn(page: Page, w: number, h: number, type: string, colors: number, alpha = 255) {
+  const b64 = await page.evaluate(
+    async ({ w, h, type, colors, alpha }) => {
+      const c = new OffscreenCanvas(w, h);
+      const x = c.getContext('2d')!;
+      const d = x.createImageData(w, h);
+      for (let i = 0; i < d.data.length; i += 4) {
+        const v = Math.floor(Math.random() * colors) * Math.floor(250 / colors);
+        d.data.set([v, 255 - v, 100, alpha], i);
+      }
+      x.putImageData(d, 0, 0);
+      const u = new Uint8Array(await (await c.convertToBlob({ type, quality: 0.5 })).arrayBuffer());
+      return btoa(Array.from(u, (b) => String.fromCharCode(b)).join(''));
+    },
+    { w, h, type, colors, alpha },
+  );
+  return Buffer.from(b64, 'base64');
+}
+const pick = (page: Page, name: string, mimeType: string, buffer: Buffer) => page.locator('input[type=file][multiple]').setInputFiles({ name, mimeType, buffer });
+
+test('target mode: a transparent image too large as PNG becomes WebP under the target', async ({ page }) => {
+  await selectPreset(page, 'Form upload');
+  await pick(page, 'noisy.png', 'image/png', await drawn(page, 1000, 1000, 'image/png', 200, 128));
+  const o = await output(page, 'noisy.png');
+  expect(isWebp(o)).toBe(true);
+  expect(o.size).toBeLessThanOrEqual(100 * 1024);
+  await expect(row(page, 'noisy.png')).toContainText('As PNG it would be too large');
+});
+
+test('target mode: a transparent image that fits stays PNG', async ({ page }) => {
+  await selectPreset(page, 'Form upload');
+  await pick(page, 'flat.png', 'image/png', await drawn(page, 1600, 1600, 'image/png', 1, 128));
+  const o = await output(page, 'flat.png');
+  expect(isPng(o)).toBe(true);
+  expect(o.size).toBeLessThanOrEqual(100 * 1024);
+  expect(o.width).toBe(1200);
+});
+
+test('target mode: an explicit PNG that cannot fit is an error, not an overshoot', async ({ page }) => {
+  await selectPreset(page, 'Form upload');
+  await page.getByLabel('Output format').selectOption('png');
+  await pick(page, 'noisy.png', 'image/png', await drawn(page, 1000, 1000, 'image/png', 200, 128));
+  await expect(row(page, 'noisy.png')).toContainText("can't be made to fit 100 KB");
+});
+
+test('target mode: a tiny PNG that must become JPEG is converted at full size', async ({ page }) => {
+  await selectPreset(page, 'Form upload');
+  await pick(page, 'tiny.png', 'image/png', await drawn(page, 16, 16, 'image/png', 1));
+  const o = await output(page, 'tiny.png');
+  expect(isJpeg(o)).toBe(true);
+  expect([o.width, o.height]).toEqual([16, 16]);
+  await expect(row(page, 'tiny.png')).toContainText('Output is larger than the original.');
+});
+
+test('target mode: a JPEG already under the target is kept, without its metadata', async ({ page }) => {
+  await selectPreset(page, 'Form upload');
+  const clean = await drawn(page, 200, 200, 'image/jpeg', 20);
+  const text = Buffer.from('SECRET-GPS-52.5');
+  const com = Buffer.concat([Buffer.from([0xff, 0xfe, 0, text.length + 2]), text]);
+  await pick(page, 'small.jpg', 'image/jpeg', Buffer.concat([clean.subarray(0, 2), com, clean.subarray(2)]));
+  const o = await output(page, 'small.jpg');
+  expect(isJpeg(o)).toBe(true);
+  // At most the clean size: some browsers' canvas encoders add metadata of their own, which goes too.
+  expect(o.size).toBeLessThanOrEqual(clean.length);
+  await expect(row(page, 'small.jpg')).toContainText('Already under the target');
+});
+
+test('rejects an animated PNG with a message', async ({ page }) => {
+  const chunk = (type: string, data: number[]) => Buffer.concat([Buffer.from([0, 0, 0, data.length]), Buffer.from(type), Buffer.from(data), Buffer.alloc(4)]);
+  const apng = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', new Array(13).fill(0)), chunk('acTL', [0, 0, 0, 2, 0, 0, 0, 0]), chunk('IDAT', [1])]);
+  await pick(page, 'moving.png', 'image/png', apng);
+  await expect(row(page, 'moving.png')).toContainText('Animated PNG is not supported.');
 });
 
 test('Form upload preset stays under 100 KB', async ({ page }) => {

@@ -19,6 +19,26 @@ describe('detectFormat', () => {
     const anim = bytes('RIFF', [0, 0, 0, 0], 'WEBP', 'VP8X', [10, 0, 0, 0], [0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(detectFormat(anim).ok).toBe(false);
   });
+  const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const pngChunk = (type: string, data: number[]) => bytes(u32be(data.length), type, data, [0, 0, 0, 0]);
+  const png = (...chunks: Uint8Array[]) => new Uint8Array([...PNG_SIG, ...chunks.flatMap((c) => [...c])]);
+  const IHDR = pngChunk('IHDR', new Array(13).fill(0));
+  const IDAT = pngChunk('IDAT', [1, 2]);
+  const acTL = (frames: number) => pngChunk('acTL', [...u32be(frames), 0, 0, 0, 0]);
+  it('rejects animated PNG', () => {
+    expect(detectFormat(png(IHDR, acTL(2), IDAT))).toEqual({ ok: false, reason: 'Animated PNG is not supported.' });
+    expect(detectFormat(png(IHDR, pngChunk('iCCP', [1, 2, 3]), acTL(8), IDAT)).ok).toBe(false);
+  });
+  it('accepts a plain PNG, a one-frame APNG and an acTL-like chunk after the image data', () => {
+    expect(detectFormat(png(IHDR, IDAT))).toEqual({ ok: true, format: 'png' });
+    expect(detectFormat(png(IHDR, acTL(1), IDAT))).toEqual({ ok: true, format: 'png' });
+    expect(detectFormat(png(IHDR, IDAT, acTL(2)))).toEqual({ ok: true, format: 'png' });
+  });
+  it('rejects AVIF sequences, whichever brand comes first', () => {
+    expect(detectFormat(ftyp('avis', 'avif', 'msf1'))).toEqual({ ok: false, reason: 'Animated AVIF is not supported.' });
+    expect(detectFormat(ftyp('avif', 'avis')).ok).toBe(false);
+    expect(detectFormat(ftyp('mif1', 'avif', 'miaf'))).toEqual({ ok: true, format: 'avif' });
+  });
   it('classifies ISO-BMFF by major then compatible brands', () => {
     expect(detectFormat(ftyp('heic', 'mif1', 'heic'))).toEqual({ ok: true, format: 'heic' });
     expect(detectFormat(ftyp('avif', 'mif1', 'miaf'))).toEqual({ ok: true, format: 'avif' });

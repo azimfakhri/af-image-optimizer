@@ -160,81 +160,122 @@ async function run(job: JobRequest): Promise<JobSuccess> {
 
   const alpha = hasTransparency(img.data);
   const few = alpha && countColorsUpTo(img.data, 256) <= 256;
-  const format = chooseFormat(s.format, s.opaqueFormat, alpha, few);
-  if (alpha && s.format === 'jpeg') notes.push('Has transparency, so saved as ' + format.toUpperCase() + '.');
-  const enc = encoders[format];
+  let format = chooseFormat(s.format, s.opaqueFormat, alpha, few);
+  const unchanged = outW === inWidth && outH === inHeight;
 
-  let buffer: ArrayBuffer;
+  const targetBytes = s.targetKB * 1024;
+  // Never spend more bytes than the original, even if the target allows it. HEIC is the exception:
+  // it's converted for compatibility, and JPEG/WebP can't match HEVC's compression.
+  let cap = job.inputFormat === 'heic' ? targetBytes : Math.min(targetBytes, job.file.size);
+
+  /** The original with its metadata removed, if it already has the output's size and format. */
+  const strippedOriginal = async () => {
+    const strip = STRIPPERS[format];
+    if (!unchanged || job.inputFormat !== format || !strip) return null;
+    return strip(new Uint8Array(await job.file.arrayBuffer()));
+  };
+
+  let buffer: ArrayBuffer | undefined;
   let quality: number | undefined;
   let score: number | undefined;
+  let fallback = false;
 
-  if (format === 'png') {
-    buffer = await enc(img, 100, true);
-    if (!few) notes.push('PNG is lossless; WebP would be much smaller.');
-  } else if (s.mode === 'fixed') {
-    quality = s.quality;
-    buffer = await enc(img, quality, true);
-  } else if (s.mode === 'smart' && format === 'avif' && !(await canDecodeAvif())) {
-    quality = s.quality;
-    buffer = await enc(img, quality, true);
-    notes.push(`This browser can't display AVIF: saved at quality ${quality} instead of smart quality, and previews won't show.`);
-  } else if (s.mode === 'smart') {
-    const ref = await lumaOf(img, img.width, img.height);
-    const scoreOf = async (bytes: ArrayBuffer) => ssim(ref, await lumaOf(new Blob([bytes], { type: MIME[format] }), img.width, img.height));
-    const [lo, hi] = QUALITY_RANGE[format].smart;
-    const r = await searchSmart((q) => enc(img, q, false), scoreOf, s.ssimTarget, lo, hi);
-    quality = r.quality;
-    score = r.ssim;
-    buffer = r.bytes;
-    if (REENCODE.has(format)) {
-      // The final encode differs from the scored search encode, so score it too. Keep it unless it falls
-      // short of what the search measured; either way the reported SSIM is the delivered file's.
-      const final = await enc(img, r.quality, true);
-      const finalScore = await scoreOf(final);
-      if (finalScore >= Math.min(s.ssimTarget, r.ssim)) {
-        buffer = final;
-        score = finalScore;
-      }
-    }
-  } else {
-    // Never spend more bytes than the original, even if the target allows it. HEIC is the exception:
-    // it's converted for compatibility, and JPEG/WebP can't match HEVC's compression.
-    const maxBytes = job.inputFormat === 'heic' ? s.targetKB * 1024 : Math.min(s.targetKB * 1024, job.file.size);
-    const [lo, hi] = QUALITY_RANGE[format].target;
-    let found: { quality: number; bytes: ArrayBuffer } | null = null;
-    for (let round = 0; round < 5; round++) {
-      found = await searchTarget((q) => enc(img, q, false), maxBytes, lo, hi);
-      if (found) break;
-      if (round === 4) break;
-      img = await lanczos(img, Math.max(1, Math.round(img.width * 0.85)), Math.max(1, Math.round(img.height * 0.85)));
-    }
-    if (!found) throw new Error(`Couldn't get under ${s.targetKB} KB even at ${img.width}×${img.height}.`);
-    if (img.width !== outW) notes.push(`Downscaled to ${img.width}×${img.height} to fit ${s.targetKB} KB.`);
-    outW = img.width;
-    outH = img.height;
-    quality = found.quality;
-    buffer = found.bytes;
-    if (REENCODE.has(format)) {
-      const final = await enc(img, found.quality, true);
-      if (final.byteLength <= maxBytes) buffer = final;
+  if (s.mode === 'target' && job.file.size <= targetBytes) {
+    // Already fits: re-encoding could only lose quality.
+    const kept = await strippedOriginal();
+    if (kept) {
+      buffer = kept.slice().buffer;
+      fallback = true;
+      notes.push('Already under the target; original kept (metadata removed).');
     }
   }
 
-  // "Never bigger": return the stripped original only if it already matches the target size and format.
-  let fallback = false;
-  const sameGeometry = outW === inWidth && outH === inHeight;
-  const sameFormat = job.inputFormat === format;
-  if (buffer.byteLength >= job.file.size && s.mode !== 'target') {
-    const strip = STRIPPERS[format];
-    if (sameGeometry && sameFormat && strip) {
-      const stripped = strip(new Uint8Array(await job.file.arrayBuffer()));
-      if (stripped && stripped.byteLength <= buffer.byteLength) {
-        buffer = stripped.slice().buffer;
-        fallback = true;
-        quality = undefined;
-        score = undefined;
-        notes.push('Already optimal; original kept (metadata removed).');
+  if (!buffer && s.mode === 'target' && format === 'png') {
+    // PNG is lossless, so there's no quality to search: it either fits or it doesn't.
+    const png = await encoders.png(img, 100, true);
+    if (s.format === 'png') {
+      // The format was asked for, so it's only held to the target, not to a smaller original in another format.
+      if (png.byteLength > targetBytes) throw new Error(`PNG is lossless, so this image can't be made to fit ${s.targetKB} KB. Use Auto or WebP.`);
+      buffer = png;
+    } else if (png.byteLength <= cap) {
+      buffer = png;
+    } else {
+      format = 'webp';
+      notes.push('As PNG it would be too large, so saved as WebP.');
+    }
+  }
+
+  if (alpha && s.format === 'jpeg') notes.push('Has transparency, so saved as ' + format.toUpperCase() + '.');
+  const enc = encoders[format];
+
+  if (!buffer) {
+    if (format === 'png') {
+      buffer = await enc(img, 100, true);
+    } else if (s.mode === 'fixed') {
+      quality = s.quality;
+      buffer = await enc(img, quality, true);
+    } else if (s.mode === 'smart' && format === 'avif' && !(await canDecodeAvif())) {
+      quality = s.quality;
+      buffer = await enc(img, quality, true);
+      notes.push(`This browser can't display AVIF: saved at quality ${quality} instead of smart quality, and previews won't show.`);
+    } else if (s.mode === 'smart') {
+      const ref = await lumaOf(img, img.width, img.height);
+      const scoreOf = async (bytes: ArrayBuffer) => ssim(ref, await lumaOf(new Blob([bytes], { type: MIME[format] }), img.width, img.height));
+      const [lo, hi] = QUALITY_RANGE[format].smart;
+      const r = await searchSmart((q) => enc(img, q, false), scoreOf, s.ssimTarget, lo, hi);
+      quality = r.quality;
+      score = r.ssim;
+      buffer = r.bytes;
+      if (REENCODE.has(format)) {
+        // The final encode differs from the scored search encode, so score it too. Keep it unless it falls
+        // short of what the search measured; either way the reported SSIM is the delivered file's.
+        const final = await enc(img, r.quality, true);
+        const finalScore = await scoreOf(final);
+        if (finalScore >= Math.min(s.ssimTarget, r.ssim)) {
+          buffer = final;
+          score = finalScore;
+        }
       }
+    } else {
+      const [lo, hi] = QUALITY_RANGE[format].target;
+      let found: { quality: number; bytes: ArrayBuffer } | null = null;
+      for (let round = 0; round < 5; round++) {
+        found = await searchTarget((q) => enc(img, q, false), cap, lo, hi);
+        // A file already under the target that can't beat its own size (it needs converting, or is tiny): the target
+        // is what was asked for, and it's still met at full size, so don't shrink the image to beat the original.
+        if (!found && cap < targetBytes) {
+          cap = targetBytes;
+          found = await searchTarget((q) => enc(img, q, false), cap, lo, hi);
+        }
+        if (found) break;
+        if (round === 4) break;
+        img = await lanczos(img, Math.max(1, Math.round(img.width * 0.85)), Math.max(1, Math.round(img.height * 0.85)));
+      }
+      if (!found) throw new Error(`Couldn't get under ${s.targetKB} KB even at ${img.width}×${img.height}.`);
+      if (img.width !== outW) notes.push(`Downscaled to ${img.width}×${img.height} to fit ${s.targetKB} KB.`);
+      outW = img.width;
+      outH = img.height;
+      quality = found.quality;
+      buffer = found.bytes;
+      if (REENCODE.has(format)) {
+        const final = await enc(img, found.quality, true);
+        if (final.byteLength <= cap) buffer = final;
+      }
+    }
+    if (format === 'png' && !few) notes.push('PNG is lossless; WebP would be much smaller.');
+  }
+
+  if (s.mode === 'target') {
+    if (buffer.byteLength > job.file.size && job.inputFormat !== 'heic') notes.push('Output is larger than the original.');
+  } else if (buffer.byteLength >= job.file.size) {
+    // "Never bigger": return the stripped original only if it already matches the target size and format.
+    const stripped = await strippedOriginal();
+    if (stripped && stripped.byteLength <= buffer.byteLength) {
+      buffer = stripped.slice().buffer;
+      fallback = true;
+      quality = undefined;
+      score = undefined;
+      notes.push('Already optimal; original kept (metadata removed).');
     }
     if (!fallback)
       notes.push(
