@@ -129,7 +129,6 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
             active={savedPresets.find((p) => p.id === o.presetId)}
             onSaved={(preset) => o.setPresetId(preset.id)}
             onDeleted={() => o.setPresetId('custom')}
-            notify={o.setNotice}
           />
         )}
         <details className="group" open={wideScreen}>

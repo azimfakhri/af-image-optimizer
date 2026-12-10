@@ -13,13 +13,14 @@ interface Props {
   active?: Preset;
   onSaved: (preset: Preset) => void;
   onDeleted: () => void;
-  notify: (message: string) => void;
 }
 
 const count = (n: number) => `${n} preset${n === 1 ? '' : 's'}`;
 
 /** Save, delete, export and import. Rendered on the site only, never in an embed. */
-export function SavedPresetControls({ saved, settings, active, onSaved, onDeleted, notify }: Props) {
+export function SavedPresetControls({ saved, settings, active, onSaved, onDeleted }: Props) {
+  // Shown here, not with the file notices below the drop zone, which can be off-screen.
+  const [message, notify] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -45,6 +46,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
     try {
       saved.remove(active.id);
       onDeleted();
+      notify(`Deleted "${active.label}".`);
     } catch (err) {
       notify((err as Error).message);
     }
@@ -113,6 +115,14 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
           e.target.value = '';
         }}
       />
+      {message && (
+        <p role="status" className="flex w-full items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2">
+          {message}
+          <button type="button" className="btn-ghost" onClick={() => notify(null)} aria-label="Dismiss message">
+            ✕
+          </button>
+        </p>
+      )}
     </div>
   );
 }

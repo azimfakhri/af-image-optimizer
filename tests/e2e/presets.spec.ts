@@ -219,3 +219,17 @@ test('a failed delete says what failed', async ({ page }) => {
   await notice(page, "Couldn't update your saved presets");
   await expect(page.getByRole('radio', { name: 'Blog', exact: true })).toBeChecked();
 });
+
+test('preset messages show next to the controls on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.getByRole('button', { name: 'Save as preset' }).click();
+  await page.getByLabel('Preset name').fill('Blog');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved "Blog"' })).toBeInViewport();
+
+  await page.getByLabel('Presets file').setInputFiles(file('not json'));
+  const error = page.getByRole('status').filter({ hasText: 'Nothing imported.' });
+  await expect(error).toBeInViewport();
+  await error.getByRole('button', { name: 'Dismiss message' }).click();
+  await expect(error).toHaveCount(0);
+});

@@ -117,6 +117,8 @@ test('embed and example pages stay online-only', async ({ page, network }) => {
 
 test('Install app shows steps, or the browser prompt when there is one', async ({ page }) => {
   await page.goto('/');
+  // "Works offline" appearing moves the control, so a click at that moment can miss it.
+  await installed(page);
   await page.locator('summary', { hasText: 'Install app' }).click();
   await expect(page.locator('details ol li, details p').first()).toBeVisible();
 
