@@ -48,7 +48,7 @@ test('srcset widths apply on Enter or blur, not while typing', async ({ page }) 
   await expect(r).toContainText('3 files');
   const widths = page.getByLabel('Srcset widths');
   await widths.fill('8');
-  await expect(page.getByText(/Enter widths like 600, 1200/)).toBeVisible();
+  await expect(page.getByText(/Enter up to 12 widths like 600, 1200/)).toBeVisible();
   await widths.fill('800');
   await page.waitForTimeout(800); // longer than the re-run debounce
   await expect(r).toContainText('3 files');

@@ -24,6 +24,8 @@ describe('parseWidths', () => {
     expect(parseWidths('0')).toBeNull();
     expect(parseWidths('12, 600')).toBeNull(); // below MIN_SRCSET_WIDTH
     expect(parseWidths('600.5')).toBeNull();
+    expect(parseWidths(Array.from({ length: 13 }, (_, i) => 100 + i).join())).toBeNull(); // too many
+    expect(parseWidths(Array.from({ length: 13 }, () => 100).join())).toEqual([100]); // duplicates don't count
   });
 });
 

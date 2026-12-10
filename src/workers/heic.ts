@@ -6,6 +6,8 @@
  */
 
 /** Relative URL of the libheif file, set by vite.libheif.ts. */
+import { MAX_SOURCE_MP, TOO_MANY_MEGAPIXELS } from './protocol';
+
 declare const __LIBHEIF_FILE__: string;
 const LIBHEIF_FILE = __LIBHEIF_FILE__;
 
@@ -17,7 +19,8 @@ interface HeifImage {
   free(): void;
 }
 interface Libheif {
-  HeifDecoder: new () => { decode(data: Uint8Array): HeifImage[] };
+  HeifDecoder: new () => { decoder: number | null; decode(data: Uint8Array): HeifImage[] };
+  heif_context_free(context: number): void;
 }
 
 let lib: Promise<Libheif> | null = null;
@@ -31,10 +34,14 @@ function load(): Promise<Libheif> {
 /** Decodes the primary image to RGBA. libheif applies the HEIF rotation/mirror transforms itself. */
 export async function decodeHeic(file: Blob): Promise<ImageData> {
   const libheif = await load();
-  const images = new libheif.HeifDecoder().decode(new Uint8Array(await file.arrayBuffer()));
-  if (!images.length) throw new Error("Couldn't decode this HEIC file.");
+  const data = new Uint8Array(await file.arrayBuffer());
+  const decoder = new libheif.HeifDecoder();
+  let images: HeifImage[] = [];
   try {
+    images = decoder.decode(data);
+    if (!images.length) throw new Error("Couldn't decode this HEIC file.");
     const img = images.find((i) => i.is_primary()) ?? images[0];
+    if ((img.get_width() * img.get_height()) / 1e6 > MAX_SOURCE_MP) throw new Error(TOO_MANY_MEGAPIXELS);
     const out = new ImageData(img.get_width(), img.get_height());
     await new Promise<void>((resolve, reject) =>
       img.display(out, (r) => (r ? resolve() : reject(new Error("Couldn't decode this HEIC file.")))),
@@ -42,5 +49,7 @@ export async function decodeHeic(file: Blob): Promise<ImageData> {
     return out;
   } finally {
     for (const i of images) i.free();
+    // The decoder only frees its context on its next decode(), and this one has no next: the worker would keep it.
+    if (decoder.decoder) libheif.heif_context_free(decoder.decoder);
   }
 }

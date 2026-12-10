@@ -1,9 +1,11 @@
 import workerUrl from '../workers/encoder.worker.ts?worker&url';
-import type { JobRequest, JobResponse } from '../workers/protocol';
+import { OUT_OF_MEMORY, WORKER_START_FAILED, type JobRequest, type JobResponse, type WorkerReady } from '../workers/protocol';
 
 interface Slot {
   worker: Worker;
   jobId: string | null;
+  /** The worker's script has loaded. */
+  started: boolean;
 }
 
 interface Pending {
@@ -96,7 +98,7 @@ export class Pool {
     }
     const r = this.running.get(id);
     if (r) {
-      this.recycle(r.slot);
+      this.retire(r.slot);
       this.running.delete(id);
       r.resolve({ id, ok: false, error: 'cancelled' });
       this.pump();
@@ -114,33 +116,45 @@ export class Pool {
     this.slots = [];
   }
 
-  private recycle(slot: Slot): void {
+  /**
+   * Drop a worker. Its replacement is only started when a job needs it: replacing it right away would respawn
+   * forever when the worker can't load, because each idle replacement fails with no job left to end the loop.
+   */
+  private retire(slot: Slot): void {
     slot.worker.terminate();
-    slot.worker = this.wire(this.factory(), slot);
-    slot.jobId = null;
+    this.slots = this.slots.filter((s) => s !== slot);
+  }
+
+  private fail(slot: Slot, error: string): void {
+    const id = slot.jobId;
+    this.retire(slot);
+    if (id) {
+      const r = this.running.get(id);
+      this.running.delete(id);
+      r?.resolve({ id, ok: false, error });
+    }
+    this.pump();
   }
 
   private wire(worker: Worker, slot: Slot): Worker {
-    worker.onmessage = (e: MessageEvent<JobResponse>) => {
-      const r = this.running.get(e.data.id);
+    worker.onmessage = (e: MessageEvent<JobResponse | WorkerReady>) => {
+      slot.started = true;
+      const data = e.data;
+      if ('ready' in data) return;
+      const r = this.running.get(data.id);
       slot.jobId = null;
+      if (!data.ok && data.fatal) this.retire(slot);
       if (r) {
-        this.running.delete(e.data.id);
-        r.resolve(e.data);
+        this.running.delete(data.id);
+        r.resolve(data);
       }
       this.pump();
     };
     worker.onerror = (e) => {
       e.preventDefault();
-      const id = slot.jobId;
-      this.recycle(slot);
-      if (id) {
-        const r = this.running.get(id);
-        this.running.delete(id);
-        r?.resolve({ id, ok: false, error: 'The image is too large for this device (out of memory).' });
-      }
-      this.pump();
+      this.fail(slot, slot.started ? OUT_OF_MEMORY : WORKER_START_FAILED);
     };
+    worker.onmessageerror = () => this.fail(slot, 'Could not read the result from the image encoder.');
     return worker;
   }
 
@@ -156,7 +170,7 @@ export class Pool {
       if (this.running.size > 0 && this.inFlightCost() + next.cost > this.budget) return;
       let slot = this.slots.find((s) => s.jobId === null);
       if (!slot && this.slots.length < this.size) {
-        slot = { worker: null as unknown as Worker, jobId: null };
+        slot = { worker: null as unknown as Worker, jobId: null, started: false };
         slot.worker = this.wire(this.factory(), slot);
         this.slots.push(slot);
       }

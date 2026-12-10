@@ -39,9 +39,31 @@ export interface JobFailure {
   id: string;
   ok: false;
   error: string;
+  /** The worker can't be trusted with another job (its WASM memory may be corrupt): the pool replaces it. */
+  fatal?: boolean;
 }
 
 export type JobResponse = JobSuccess | ReferenceSuccess | JobFailure;
+
+/** Sent once when the worker's script has loaded, so the pool can tell a failed start from a crash during a job. */
+export interface WorkerReady {
+  ready: true;
+}
+
+/** Hard cap on decoded source size (megapixels). */
+export const MAX_SOURCE_MP = 200;
+export const TOO_MANY_MEGAPIXELS = `Larger than ${MAX_SOURCE_MP} megapixels.`;
+export const OUT_OF_MEMORY = 'The image is too large for this device (out of memory).';
+export const WORKER_START_FAILED = "Couldn't load the image encoder. Reload the page and try again.";
+
+/** The failure to report for an error caught in the worker. */
+export function workerFailure(err: unknown): Pick<JobFailure, 'error' | 'fatal'> {
+  const msg = err instanceof Error ? err.message : String(err);
+  // A WASM trap leaves the module unusable, and these modules are cached for the worker's lifetime.
+  if (err instanceof WebAssembly.RuntimeError) return { error: 'The encoder crashed on this image, probably out of memory.', fatal: true };
+  if (/out of memory/i.test(msg)) return { error: OUT_OF_MEMORY, fatal: true };
+  return { error: /decode|source image|InvalidState/i.test(msg) ? 'Could not decode this image (corrupt or unsupported).' : msg };
+}
 
 export const MIME: Record<OutputFormat, string> = { jpeg: 'image/jpeg', webp: 'image/webp', png: 'image/png', avif: 'image/avif' };
 export const EXT: Record<OutputFormat, string> = { jpeg: 'jpg', webp: 'webp', png: 'png', avif: 'avif' };

@@ -11,15 +11,13 @@ import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
 import { getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
-import { MAX_SRCSET_WIDTH, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, srcsetHtml, variantWidths, type SnippetOptions } from '../lib/srcset';
-import { EXT, MIME } from '../workers/protocol';
+import { MAX_SRCSET_WIDTH, MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, srcsetHtml, variantWidths, type SnippetOptions } from '../lib/srcset';
+import { EXT, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS } from '../workers/protocol';
 
-export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS };
+export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS, MAX_SOURCE_MP };
 export type { InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
-/** Hard cap on decoded source size (megapixels). */
-export const MAX_SOURCE_MP = 200;
 
 export interface OptimizeOptions extends Omit<Partial<Settings>, 'minAspect' | 'maxAspect'> {
   /** Preset id to start from (default: 'content'). Other fields override it. */
@@ -79,7 +77,7 @@ export async function probe(file: Blob): Promise<Probe> {
   if (!d.ok) throw new OptimizeError('unsupported', d.reason);
   const dims = readDimensions(head, d.format);
   if (dims && (dims.width * dims.height) / 1e6 > MAX_SOURCE_MP)
-    throw new OptimizeError('too-large', `Larger than ${MAX_SOURCE_MP} megapixels.`);
+    throw new OptimizeError('too-large', TOO_MANY_MEGAPIXELS);
   if (!dims) return { format: d.format };
   const orientation = d.format === 'jpeg' ? readOrientation(head) : undefined;
   const swap = orientation !== undefined && orientation >= 5;
@@ -106,6 +104,7 @@ export function resolveSettings(opts: OptimizeOptions = {}): Settings {
     throw new TypeError(`minAspect (${s.minAspect}) is larger than maxAspect (${s.maxAspect}).`);
   if (s.srcset && (!s.srcset.length || s.srcset.some((w) => !Number.isInteger(w) || w < MIN_SRCSET_WIDTH || w > MAX_SRCSET_WIDTH)))
     throw new TypeError(`srcset needs whole-number widths ${MIN_SRCSET_WIDTH}–${MAX_SRCSET_WIDTH}, got [${s.srcset.join(', ')}].`);
+  if (s.srcset && new Set(s.srcset).size > MAX_SRCSET_WIDTHS) throw new TypeError(`srcset takes at most ${MAX_SRCSET_WIDTHS} widths, got ${s.srcset.length}.`);
   return s;
 }
 
@@ -148,6 +147,7 @@ let seq = 0;
 
 function toError(msg: string): OptimizeError {
   if (msg === 'cancelled') return new OptimizeError('cancelled', 'Cancelled.');
+  if (msg === TOO_MANY_MEGAPIXELS) return new OptimizeError('too-large', msg);
   if (/out of memory/i.test(msg)) return new OptimizeError('memory', msg);
   if (/decode/i.test(msg)) return new OptimizeError('decode', msg);
   return new OptimizeError('failed', msg);
@@ -160,6 +160,8 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
   async function submit(kind: 'encode' | 'reference', file: Blob, options: OptimizeOptions | undefined, call: CallOptions = {}) {
     if (call.signal?.aborted) throw new OptimizeError('cancelled', 'Cancelled.');
     const info = call.probe ?? (await probe(file));
+    // The signal may have fired during the probe; its abort event won't fire again for the listener below.
+    if (call.signal?.aborted) throw new OptimizeError('cancelled', 'Cancelled.');
     const settings = resolveSettings(options);
     const id = `j${++seq}`;
     const cost = info.width && info.height ? (info.width * info.height) / 1e6 : Math.max(4, file.size / 250_000);

@@ -21,6 +21,20 @@ test('compresses a photo to a smaller WebP at the preset width', async ({ page }
   expect(Number(ssim)).toBeGreaterThanOrEqual(0.98);
 });
 
+test('a worker that fails to load is reported once, without respawning', async ({ page }) => {
+  let starts = 0;
+  await page.route(/encoder\.worker[^/]*\.js/, (route) => {
+    starts++;
+    return route.fulfill({ status: 404, body: '' });
+  });
+  await addFiles(page, ['landscape.jpg']);
+  await expect(row(page, 'landscape.jpg')).toContainText("Couldn't load the image encoder");
+  const seen = starts;
+  await page.waitForTimeout(1000);
+  expect(starts).toBe(seen);
+  expect(seen).toBeLessThanOrEqual(1);
+});
+
 test('applies EXIF orientation so the photo comes out upright', async ({ page }) => {
   await addFiles(page, ['rotated-exif.jpg']);
   const o = await output(page, 'rotated-exif.jpg', [

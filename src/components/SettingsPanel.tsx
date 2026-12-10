@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatAspect, parseAspect, type CropPosition } from '../lib/geometry';
 import { qualityRange, type FormatChoice, type QualityMode, type Settings } from '../lib/presets';
-import { MIN_SRCSET_WIDTH, parseWidths, SRCSET_WIDTHS } from '../lib/srcset';
+import { MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, parseWidths, SRCSET_WIDTHS } from '../lib/srcset';
 
 const TALLER = ['16:9', '3:2', '4:3', '1:1', '4:5', '3:4', '2:3'];
 const WIDER = ['1:1', '4:3', '3:2', '16:9', '2:1', '3:1'];
@@ -92,7 +92,7 @@ function SrcsetFields({ s, onChange, sizes, onSizes }: Props) {
             <input type="checkbox" checked={!!s.srcsetFallback} onChange={(e) => onChange({ srcsetFallback: e.target.checked })} />
             JPEG fallback (&lt;picture&gt;)
           </label>
-          {!parsed && <p className="basis-full text-xs text-danger">{`Enter widths like 600, 1200 (at least ${MIN_SRCSET_WIDTH}).`}</p>}
+          {!parsed && <p className="basis-full text-xs text-danger">{`Enter up to ${MAX_SRCSET_WIDTHS} widths like 600, 1200 (at least ${MIN_SRCSET_WIDTH}).`}</p>}
         </div>
       )}
     </fieldset>

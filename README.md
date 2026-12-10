@@ -111,7 +111,7 @@ await optimize(file, { maxAspect: '16:9', cropPosition: 'left' }); // trim panor
 | `ssimTarget` | e.g. `0.97`, `0.98`, `0.99` (smart mode) |
 | `targetKB` | size cap (target mode) |
 | `suffix` | appended to the output name, e.g. `-1600w` |
-| `srcset` | widths for `optimizer.srcset()`, default `[600, 1200, 1800, 2400]`; in `enhance()`, turns on responsive export |
+| `srcset` | widths for `optimizer.srcset()`, default `[600, 1200, 1800, 2400]`, at most 12; in `enhance()`, turns on responsive export |
 | `srcsetFallback` | `true`: also export every width as JPEG for a `<picture>` fallback (skipped when the output is already JPEG or needs transparency) |
 
 Aspect limits are applied after EXIF rotation, so a phone photo stored sideways is judged by how it displays. The result's `notes` say when a crop happened (`Cropped to 4:3.`).

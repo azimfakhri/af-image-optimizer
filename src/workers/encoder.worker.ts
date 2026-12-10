@@ -9,7 +9,7 @@ import type { OutputFormat, Settings } from '../lib/presets';
 import { QUALITY_RANGE, searchSmart, searchTarget } from '../lib/search';
 import { ssim, toLuma, type Luma } from '../lib/ssim';
 import { stripJpeg, stripPng, stripWebp } from '../lib/strip';
-import { MIME, type JobRequest, type JobResponse, type JobSuccess } from './protocol';
+import { MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, workerFailure, type JobRequest, type JobResponse, type JobSuccess, type WorkerReady } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -120,6 +120,11 @@ async function prepare(job: JobRequest): Promise<Prepared> {
   const bitmap = await decode(job.file, job.inputFormat);
   const inWidth = bitmap.width;
   const inHeight = bitmap.height;
+  // probe() can't see dimensions past its header window, so enforce the cap on what was really decoded.
+  if ((inWidth * inHeight) / 1e6 > MAX_SOURCE_MP) {
+    bitmap.close();
+    throw new Error(TOO_MANY_MEGAPIXELS);
+  }
   const geo = computeGeometry(inWidth, inHeight, s.fit, s.maxWidth, s.maxHeight, {
     minAspect: s.minAspect,
     maxAspect: s.maxAspect,
@@ -271,8 +276,9 @@ self.onmessage = async (e: MessageEvent<JobRequest>) => {
     self.postMessage(out, [out.buffer]);
     return;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    res = { id: job.id, ok: false, error: /decode|source image|InvalidState/i.test(msg) ? 'Could not decode this image (corrupt or unsupported).' : msg };
+    res = { id: job.id, ok: false, ...workerFailure(err) };
   }
   self.postMessage(res);
 };
+
+self.postMessage({ ready: true } satisfies WorkerReady);
